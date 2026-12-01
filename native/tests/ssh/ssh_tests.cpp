@@ -1013,8 +1013,7 @@ TEST_CASE("ssh: jump host tunnel", "[ssh][jump]") {
     h.saved[jump.id] = jump;
     SessionConfig c = Harness::session(target);
     c.proxy.type = ProxyType::Ssh;
-    c.proxy.jumpSessionId = jump.id;
-    c.proxy.proxyLocalhost = true;  // the target is 127.0.0.1, which bypasses proxies by default (PuTTY semantics)
+    c.proxy.jumpSessionId = jump.id;  // the target is 127.0.0.1: a jump host carries local addresses too
     h.start(c);
     const bool connected = h.listener.waitConnected(15s);
     INFO("logs:\n" << h.listener.allLogs() << "\nclose: " << h.listener.info.reason);

@@ -80,8 +80,11 @@ public:
     virtual void write(const std::shared_ptr<std::string>& data, const ProgressFn& progress) = 0;
     /** Waits for outstanding acknowledgements and closes; sets mtime when > 0 (best effort). */
     virtual void finish(int64_t mtime, const ProgressFn& progress) = 0;
-    /** Error / cancel path: best effort, never throws. */
+    /** Error path: best effort, never throws. What was written may be kept for continuing later (S3: a multipart
+     *  upload that failed on the way). */
     virtual void abort() noexcept = 0;
+    /** The user cancelled: as abort(), but nothing is kept for later. */
+    virtual void cancel() noexcept { abort(); }
 };
 
 struct WriteSpec {
@@ -110,6 +113,14 @@ public:
     /** Folder entries without "." / "..". statLinks resolves symlink targets (linkTargetIsDir, targetSize). */
     virtual std::vector<RemoteEntry> list(const std::string& path, bool statLinks,
                                           const std::atomic<bool>* cancel = nullptr) = 0;
+    /**
+     * A folder to show (the file manager, the side panel): list(path, true), unless the backend has a cheaper listing
+     * whose times may differ from the exact ones. S3: an object's upload time from the listing, not the original time
+     * kept in its metadata, which takes a request per file. Transfers, synchronize and stat() use the exact times.
+     */
+    virtual std::vector<RemoteEntry> listForView(const std::string& path, const std::atomic<bool>* cancel = nullptr) {
+        return list(path, true, cancel);
+    }
     /** nullopt when nothing exists at path; follow = stat (true) or lstat (false). */
     virtual std::optional<SftpEntry> stat(const std::string& path, bool follow) = 0;
     virtual void mkdir(const std::string& path, uint32_t mode = 0755) = 0;

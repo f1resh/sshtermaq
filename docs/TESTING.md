@@ -10,10 +10,10 @@ them depends on another.
 
 | Part | What it tests | Framework | Where | Automated | Size | Run time |
 |---|---|---|---|---|---|---|
-| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, S3 (signing, sign-in, the HTTP client, the S3 file system), proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files), the version check | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 13 suites, 348 test cases | about 2 minutes |
+| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, S3 (signing, sign-in, the HTTP client, the S3 file system), proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files), the version check | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 13 suites, 351 test cases | about 2 minutes |
 | **UI unit tests** | pure TypeScript logic of the React UI: keyboard mapping, quick connect parser, file manager paths and shortcuts, tab titles and persistence, pane closing, SFTP panel, focus and sidebar actions, built-in themes and colour schemes, version and build id in About, the macOS key bindings and menu bar, UI errors reported to the app log; the bridge contract between the UI, the native host and the mock backend; local terminal labels, sessions, restore, quick connect and reported folders; tab and pane names; the .DS_Store default per system; finished transfers' times; the font picker's lists; Credentials (which sessions and logins use a key or a login, how a login signs in, names; unlocking and retrying when they are locked; what an import did); the tabs a reloaded window gets back; host names (the cases shared with the native check); the question before a link connects; imported sessions that run a command on this computer; the s3:// path of a file or folder; the version check (when it asks, what it offers, skip and remind me tomorrow); "Allow old SHA-1 RSA" in saved sessions; the WebGL renderer's font check (DOM for fonts a canvas can't draw) | Vitest 4 | `ui/src/**/*.test.ts`, next to the code | yes | 29 files, 266 tests | under 2 seconds |
 | **UI browser tests** | the React UI in a real browser (Edge on Windows) against the mock backend, in the Windows and the macOS layout: welcome screen, title bar, session editor, sidebar, command palette, connecting, terminal input and output, quick connect, split panes, restarting after a lost connection, opening local terminals (also from quick connect), download / upload / move under a new name, renaming tabs and panes, names after a restart, the SFTP panel, the two-pane file manager, import and export, the key generator, settings, Credentials (keys, logins, remembered passphrases, the master password, export and import), links asking before they connect, S3 sessions, a changed host key, the version check, old servers that only speak ssh-rsa | Playwright Test | `ui/e2e/*.spec.ts` | yes | 24 files, 113 tests, each run twice (226, of which 2 macOS-only skip in the Windows layout) | about 6 minutes |
-| **End-to-end and visual checks** | the whole UI, either inside the real app or in a browser against the mock backend | Playwright scripts | `ui/scripts/app.mjs`, `ui/scripts/shot.mjs`, `ui/scripts/checks/` | no, run by hand | `checks/local-terminal.mjs`, `checks/terminal-fonts.mjs`, `checks/reload-and-second-start.mjs` | seconds |
+| **End-to-end and visual checks** | the whole UI, either inside the real app or in a browser against the mock backend | Playwright scripts | `ui/scripts/app.mjs`, `ui/scripts/shot.mjs`, `ui/scripts/checks/` | no, run by hand | `checks/local-terminal.mjs`, `checks/terminal-fonts.mjs`, `checks/reload-and-second-start.mjs`, `checks/update-check.mjs`, `checks/ssh-credentials.mjs`, `checks/s3.mjs`, `checks/s3-aws.mjs` (internet) | seconds to minutes |
 
 The browser tests cover the main screens and dialogs, not yet the host key and password prompts or the color scheme
 editor. There is no CI: tests run when a developer runs them, or through the build scripts:
@@ -209,9 +209,9 @@ TEST_CASE("ssh: password authentication, shell echo and exit code", "[ssh]") {
 
 ## 5. What is tested
 
-### Native tests (348 test cases)
+### Native tests (351 test cases)
 
-344 run by default; `putty: real registry smoke test`, `codepage (Windows): regenerate the tables` and the two `proxy exit child` helpers are hidden. The **Needs** column shows the tool without which a
+347 run by default; `putty: real registry smoke test`, `codepage (Windows): regenerate the tables` and the two `proxy exit child` helpers are hidden. The **Needs** column shows the tool without which a
 test case is skipped. On macOS every suite runs; its `platform_ui` has the macOS local files tests (listed after
 Windows' below). The other counts are Windows'.
 
@@ -309,7 +309,7 @@ Local echo / line editing, proxy rules, sockets, SOCKS5 handshake, Raw / Telnet 
 | ldisc: backspace removes a whole UTF-8 character | `[net][ldisc]` |  | `net_tests.cpp` |
 | ldisc: ^U kills the line, ^C is sent immediately | `[net][ldisc]` |  | `net_tests.cpp` |
 | ldisc: echo without editing | `[net][ldisc]` |  | `net_tests.cpp` |
-| proxy: exclusions and localhost | `[net][proxy]` |  | `net_tests.cpp` |
+| proxy: exclusions and localhost | `[net][proxy]` | a jump host always carries local addresses (localhost behind it is its own); its exclusion patterns still apply | `net_tests.cpp` |
 | proxy: telnet/command template expansion | `[net][proxy]` |  | `net_tests.cpp` |
 | proxy: a local proxy command takes only plain names; the password goes through the environment | `[net][proxy]` |  | `net_tests.cpp` |
 | sockets: connect refused, pair and listen | `[net]` |  | `net_tests.cpp` |
@@ -435,7 +435,7 @@ PuTTY import/export (registry names, settings mapping, `.reg` files, host keys, 
 | known_hosts: plain, bracketed and hashed entries | `[importers][knownhosts]` |  | `putty_tests.cpp` |
 | putty: real registry smoke test (read-only, counts only) | `[.registry]` | hidden: runs only when its tag is given | `putty_tests.cpp` |
 
-#### s3 — `st_test_s3.exe` (59)
+#### s3 — `st_test_s3.exe` (62)
 
 S3 storage, against [native/tests/s3/TestS3Server.h](../native/tests/s3/TestS3Server.h), a fake S3 service on
 `TestHttpServer`. The fake checks every request's signature against what the client really sent, can inject a fault on
@@ -463,6 +463,8 @@ It covers:
 | s3 client: buckets, objects, metadata, listings (pages; keys with spaces, `+`, `&`, `<`, non-ASCII); If-Match and ranges past the end; readable errors; multipart (list parts, abort); copies keep metadata and storage class; part copies; batch delete in 1000s with per-key errors; a bucket in another region is followed; retries on throttling, server errors and dropped connections (none on client errors, at most 5); expired credentials refreshed once; presigned links; anonymous access; https with a pinned certificate | `s3client_tests.cpp` |
 | credentials: the environment; static profiles, and errors for what is missing or unsupported; assume role through `source_profile` chains (loops caught), external id, MFA, `credential_source = Environment`; refreshed 5 minutes before they expire; `credential_process` (a real shell, a timeout, nothing printed); IAM Identity Center with the token cache (expired, revoked, a missing `sso-session`) | `credentials_tests.cpp` |
 | s3fs: buckets at the root, folders, stat, capabilities; a session bucket is the root and the start folder home; rename and move of files and folders, inside and between buckets; removing a tree in batches | `s3fs_tests.cpp` |
+| s3fs: a folder to show is one listing with the upload times, no request per file; synchronize, transfers and stat get the original times (one `HEAD` per file) | `s3fs_tests.cpp` |
+| s3fs: an upload stopped while parts are in flight (the server holds them) is aborted on the server, by `abort()` and by `cancel()`; a cancelled upload is aborted also when a part had failed before | `s3fs_tests.cpp` |
 | s3fs: downloads in parallel 8 MB ranges, in order, resumed from an offset; a dropped range is continued; a file changed meanwhile fails (If-Match) | `s3fs_tests.cpp` |
 | s3fs: small uploads are one PUT with the file's time, big ones multipart in parallel; a failed multipart upload continues on the next try (only the missing parts); a cancelled one is aborted and the old object kept; memory stays within the parts in flight (96 MB down and up, 8 MB parts, 4 at once); presigned links | `s3fs_tests.cpp` |
 | s3 session: the secret is asked, saved, and the file manager works through the transfer engine; a wrong secret is asked again; a session bucket is checked; an untrusted certificate is asked about first (only an unsigned probe went out), then remembered in Known hosts, or rejected; sign-in errors are readable | `s3service_tests.cpp` |
@@ -1145,9 +1147,14 @@ build\vs\Debug\st_testserver.exe --port 2222 --sftp off --exec-shell sh   # SCP-
 | `--sftp-root DIR` | folder served over SFTP and SCP |
 | `--authorized-keys FILE` | OpenSSH public keys accepted for key login |
 | `--banner TEXT` | pre-login banner |
-| `--host-key-type ed25519\|rsa\|ecdsa` | host key type |
+| `--host-key-type ed25519\|rsa\|ecdsa` | host key type (a new key at every start) |
+| `--host-key-file FILE` | the host key in `FILE` (an OpenSSH private key); a missing file is created with a new key, so a restarted server keeps its key |
 | `--sftp on\|off` | `off` refuses SFTP, so clients fall back to SCP |
 | `--exec-shell sh\|PATH` | run commands through a real shell; `sh` is Git for Windows' `sh.exe` (`git` works too) or `/bin/sh` on macOS |
+| `--only-sha1-rsa` | play a server older than OpenSSH 7.2: an RSA host key offered only as `ssh-rsa`, and only SHA-1 signatures accepted from RSA keys |
+
+The line `events` on its input prints what the server saw so far (`connect`, `auth:password:ok`, `auth:kbdint:ok`,
+`auth:publickey:ok`, `direct-tcpip:<host>:<port>`, `shell`, `disconnect`, ...), then a line `.`.
 
 ### Fake S3 server for manual testing
 
@@ -1240,6 +1247,13 @@ errors from the page are printed at the end. Playwright refuses to click a locat
 Playwright's and so Windows-only; on macOS find the element with CSS (`page.click(...)`, or `page.evaluate` to pick it
 by its text).
 
+A steps file can also restart the app and prepare its data folder:
+- `restart({ before, args })` (a helper, like `bridge`) ends the app and waits until it has exited, awaits `before()`
+  while it is not running (to change files in the data folder), starts it again on the same data folder with the extra
+  `args`, and resolves to the new `{ page, bridge }`. Use those from then on.
+- `export function prepare({ dataDir })` runs before the first start.
+- `export const options = { updateCheck: true }` is the same as `--update-check`.
+
 ### `checks/local-terminal.mjs`: local terminals in the real app (Windows and macOS)
 
 ```
@@ -1292,6 +1306,157 @@ Then it opens a second instance with another data folder (its window on top) and
 <the first one's> test@127.0.0.1:<port>`: the tab must open in the first window, not in the top one. Prints `PASS` /
 `FAIL` lines.
 
+### `checks/update-check.mjs`: the version check in the real app (Windows and macOS)
+
+```
+node scripts/app.mjs --steps scripts/checks/update-check.mjs --out ../artifacts/check.png
+```
+
+The version check's notice in the real app, with real restarts on one data folder. It never asks GitHub. Before
+each start, the data folder's `state.json` gets a check made just now that found 9.9.9, so no check is due. A check
+would put a `Version check` line in the app log, and the script reads that log before each restart. It checks:
+- the chip offers 9.9.9, and the sidebar's Settings button has a dot. The button opens Settings at About, which has
+  its own dot and the notice;
+- "Remind me tomorrow" hides the chip and the dot, also after a restart. About still names the version, which shows
+  the saved state was read;
+- "Skip this version" hides them, also after a restart. About says "You chose to skip this version." and has no Skip
+  button;
+- turning "Check for new versions" off hides the chip and both dots at once; turning it on brings them back;
+- started with `--no-update-check`: no chip and no dot. About says version checks are off for this run.
+
+Prints `PASS` / `FAIL` lines (about a minute, six starts) and saves `check-chip.png`, `check-about.png`,
+`check-check-off.png` and `check-no-update-check.png`. The chip's place next to the window buttons, and that clicking
+it doesn't drag the window, are still a look by hand. So are the release page in the browser, a real check against
+GitHub, the Store package, Homebrew and a proxy.
+
+### Checks against the test servers
+
+Two checks run the real app against the test servers of the Debug build (`st_testserver`, `st_tests3server`; Windows:
+`build-debug.ps1 -All`; macOS: `cmake --build --preset mac-arm64-debug` builds them too). They cover what neither the
+native tests nor the browser tests can reach: the real UI talking to the real backend through the real bridge,
+including the core bridge handlers, which have no tests of their own (section 8).
+
+Each check sets up its data through the bridge: keys, logins and sessions, the master password. The sign-ins go
+through the real UI: the check opens the session from the sidebar and answers the host key question, the password,
+passphrase and unlock cards in the page. The server itself reports what it saw, such as which sign-in method was used
+or which tunnel was opened. File transfers are driven through the bridge, as a file manager tab drives them, and
+compared byte for byte.
+
+Both print `PASS` / `FAIL` lines. They go on after a failure, exit non-zero at the end when one failed, and save a
+screenshot of each failure next to `--out`. They touch only temporary folders.
+[checks/lib/realApp.mjs](../ui/scripts/checks/lib/realApp.mjs) has the shared parts: the servers, a recorder of the
+bridge's events in the page, and DOM actions that work with both drivers (Playwright on Windows, `macApp.mjs` on
+macOS).
+
+#### `checks/ssh-credentials.mjs`: SSH, Credentials and the review fixes (Windows and macOS)
+
+```
+node scripts/app.mjs --steps scripts/checks/ssh-credentials.mjs --out ../artifacts/check.png
+```
+
+About 75 seconds. It covers:
+
+- **Credentials, keys:** a stored key; a passphrase-protected key (a wrong passphrase asks again; not ticked, nothing
+  is remembered; ticked, it is; Forget); a session's own key file (no Remember offered); a linked key file that goes
+  missing and comes back.
+- **Credentials, logins:** a stored password, which replaces the session's own user; "ask every time"; a key only; a
+  protected key; a jump host that signs in with a login, with a target behind it that uses a key.
+- **Deleted while in use:** a key and a login deleted while sessions use them.
+- **The master password:**
+  - asked at connect, and a wrong one asks again;
+  - locked again after a restart;
+  - a file manager tab while locked;
+  - change; removing it with the old password is refused; remove;
+  - Reset: the stored keys go, the linked file stays, a stored password becomes "ask".
+- **Export and import:**
+  - export with and without the stored passwords, with no readable key or password in the file;
+  - import into a master-password-protected Credentials: the sessions find their keys and logins again;
+  - a second import adds nothing;
+  - a name taken by another key is renamed;
+  - a wrong file password is refused.
+- **Old servers that only speak ssh-rsa** (`--only-sha1-rsa`):
+  - off: the banner says what to turn on, with the Algorithm settings button;
+  - on: signs in with a password, and with an RSA key from Credentials;
+  - on, against a current server: still connects.
+- **A changed host key:** the server restarts on its port with a new key. The changed-key question says what is held
+  back. "Connect once" asks for the password, with the reason, instead of sending the saved one. The terminal says the
+  tunnels stay off.
+- **A dynamic (SOCKS5) tunnel:** Node connects through it to an echo server.
+- **Links:** started with `ssh://…`, the app asks first, and Cancel opens nothing. A host with shell characters opens
+  nothing, and the app log says why.
+- **Transfers, through the backend:**
+  - a folder of three files, with its count, its times and the app log line;
+  - a cancelled download, which leaves nothing behind;
+  - a missing file, which fails;
+  - a download whose server is killed midway: it leaves its partial file and record. After the server restarts with
+    the same host key (`--host-key-file`), the next download continues the partial file. The check marks the
+    partial file's first bytes, so a resumed download is told apart from a new one.
+- **Windows only:** a crashed renderer (DevTools `Page.crash`).
+  - The app log has the failure, and the window reloads.
+  - On the server, the old connection ends and the restored tab signs in again.
+  - Playwright cannot use a crashed page any more, so this case reads the app log and the server, not the page.
+
+The jump host's target is on 127.0.0.1, which also shows that a jump host carries local addresses (they are its own).
+
+#### `checks/s3.mjs`: S3 sessions (Windows and macOS)
+
+```
+node scripts/app.mjs --steps scripts/checks/s3.mjs --out ../artifacts/check.png
+```
+
+About a minute. It covers:
+
+- **Through the backend:**
+  - a 100 MB upload in 8 MB parts and its download, compared by SHA-256;
+  - a folder uploaded, renamed and deleted (the server's keys show that all of it moved, then went);
+  - a presigned link fetched by Node without the app. Another key with the same signature gets 403.
+  - a login from Credentials, which wins over the session's own access key;
+  - a public bucket, read anonymously;
+  - a 256 MB upload cancelled midway, which leaves no multipart upload and no object;
+  - no request of the app with a bad signature. The server counts them; the one tampered link is the check's own.
+- **Through the UI:**
+  - **Self-signed certificate:** an https endpoint with one is asked about once, then remembered. A new certificate
+    on the same port is asked about as a changed one, and Cancel does not connect. The entry can be removed from the
+    known hosts.
+  - **Copy s3:// path:** a file, a folder (ending in `/`) and the current folder, read back from the clipboard. The
+    clipboard is put back as it was.
+  - **An s3:// link on the command line:** with `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
+    `AWS_ENDPOINT_URL_S3` pointing at the test server, it asks first, then opens the folder.
+
+Still checked by hand:
+- real services (AWS, B2, R2, ...), because the fake service was written from the S3 documentation and a real one can
+  differ;
+- AWS profiles with MFA or SSO;
+- proxies.
+
+#### `checks/s3-aws.mjs`: real AWS, anonymously (Windows and macOS; needs the internet)
+
+```
+node scripts/app.mjs --steps scripts/checks/s3-aws.mjs --out ../artifacts/check.png
+```
+
+The same S3 code meets AWS itself rather than our fake service. It uses public buckets of the AWS Open Data program,
+so no account or keys are needed. It only reads; nothing is written to AWS. It is a separate check because it needs
+the internet and AWS or the datasets can change. Run it before a release; it takes about 2 minutes and downloads
+about 25 MB.
+
+The check fetches its expected listings and files from AWS itself at run time, so it fails only when the app and AWS
+disagree. It covers:
+
+- **`noaa-ghcn-pds` (us-east-1):**
+  - the bucket's top is listed as AWS lists it, with its folders as folders;
+  - a file's size and time match what `HEAD` gives;
+  - two downloads, one in parallel 8 MB ranges, match what Node fetches itself (SHA-256);
+  - opened from the sidebar, the bucket lists in a file manager tab.
+- **`noaa-hrrr-bdp-pds`:** `hrrr.20230101/conus/`, about 4,400 files over 5 pages of AWS's listing, listed in full
+  and in under 20 s (about 2 s: the view is the listing alone, no request per file).
+- **`sentinel-cogs` (us-west-2):** opened with us-east-1 set, the app follows the bucket to its region.
+- **A bucket that does not exist:** a readable error.
+
+`AWS_ENDPOINT_URL` / `AWS_ENDPOINT_URL_S3` in the environment would send these sessions elsewhere; the check says so
+when they are set. Signed requests to AWS (an access key, profiles, MFA, SSO) still need an account and are checked by
+hand.
+
 ### `shot.mjs`: the UI in a browser, with the mock backend
 
 Builds the UI (with the mock backend) into `ui\.preview\<name>`, serves it on a random local port, opens it in
@@ -1325,7 +1490,8 @@ complete at that point. A Node `DEP0190` deprecation warning at the start is har
 - **Native parts without tests:** the main window and WebView2 host (`platform/win/ui/HostWindowWin`; its policy, `app/HostController`, is tested), the core bridge handlers
   (`app/CoreHandlers`: sessions, settings, known hosts, window, ...), native file dialogs (`platform/ui/Dialogs`), the import
   bridge handlers (`importers/ImportHandlers`) and the serial port transport (needs hardware). The logic underneath
-  most of them (storage, importers) is tested.
+  most of them (storage, importers) is tested. The bridge handlers have no unit tests, but the checks against the test
+  servers (section 7) run them in the real app; those checks are run by hand.
 - **Serial ports with real hardware: never confirmed.** On Windows no serial session has been tested with a real
   COM port (USB adapter: FTDI, CP210x, CH340) at all; on macOS only through pseudo-terminals in the `platform` tests,
   never with an adapter. Whoever has an adapter: connect a serial session (line settings, typing both ways, Break)

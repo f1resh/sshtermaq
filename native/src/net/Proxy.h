@@ -5,7 +5,8 @@
 //   http    : HTTP CONNECT with Basic auth                    telnet: PuTTY telnet-proxy command template
 //   command : local proxy command (sys::startProxyCommand: stdio relayed through a socket pair)
 //   ssh     : SSH jump host (openSshJumpTunnel)
-// Exclusions (excludeHosts patterns, localhost unless proxyLocalhost) bypass the proxy.
+// Exclusions (excludeHosts patterns; localhost unless proxyLocalhost, except for a jump host, where localhost is the
+// jump host's own) bypass the proxy.
 // Always returns a connected, blocking socket (relay sockets for command/ssh).
 #include "platform/sys/Net.h"
 #include "transport/Transport.h"

@@ -158,6 +158,11 @@ TEST_CASE("s3 session: the secret is asked, saved, and the file manager works th
     const Json root = f.h.invoke("sftp:list", Json::array({id, "/"}));
     REQUIRE(root.size() == 1);
     CHECK(root[0]["name"] == "bucket");
+    // A folder shown in the file manager is one listing: no request per file for the original times.
+    const int heads = f.server->count("HeadObject");
+    const Json folder = f.h.invoke("sftp:list", Json::array({id, "/bucket"}));
+    CHECK(folder.size() == 1);
+    CHECK(f.server->count("HeadObject") == heads);
 
     // Upload a local file, then download the remote one.
     spit(f.local.path() / "up.txt", "to s3");

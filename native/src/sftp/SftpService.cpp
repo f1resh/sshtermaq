@@ -334,7 +334,7 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
         checkRunning();
         auto s = session(id);
         Json out = Json::array();
-        for (auto& e : s->fs->list(path.empty() ? "." : path, true)) out.push_back(e.entry);
+        for (auto& e : s->fs->listForView(path.empty() ? "." : path)) out.push_back(e.entry);
         return out;
     }
 

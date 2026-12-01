@@ -466,7 +466,9 @@ bool proxyResolvesRemotely(const ProxyConfig& proxy) {
 bool proxyExcludes(const ProxyConfig& proxy, const std::string& hostIn) {
     const std::string host = sys::stripBrackets(trim(hostIn));
     if (proxy.type == ProxyType::None) return true;
-    if (!proxy.proxyLocalhost && isLoopbackHost(host)) return true;
+    // A jump host reaches the target from where it is, as OpenSSH's ProxyJump does: "localhost" behind it is the jump
+    // host's own, so local addresses go through it too. Other proxies leave them out unless told (PuTTY).
+    if (!proxy.proxyLocalhost && proxy.type != ProxyType::Ssh && isLoopbackHost(host)) return true;
     std::string list = proxy.excludeHosts;
     for (char& c : list)
         if (c == ',' || c == ';' || c == '\t' || c == '\r' || c == '\n') c = ' ';

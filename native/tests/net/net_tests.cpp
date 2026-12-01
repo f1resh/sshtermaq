@@ -118,6 +118,20 @@ TEST_CASE("proxy: exclusions and localhost", "[net][proxy]") {
     REQUIRE(proxyExcludes(p, "127.0.0.1"));
     p.proxyLocalhost = true;
     REQUIRE_FALSE(proxyExcludes(p, "127.0.0.1"));
+
+    // A jump host reaches the target from where it is (OpenSSH's ProxyJump): localhost behind it is its own, so local
+    // addresses always go through it. Patterns of the exclusion list still bypass it.
+    ProxyConfig jump;
+    jump.type = ProxyType::Ssh;
+    jump.jumpSessionId = "j";
+    REQUIRE_FALSE(jump.proxyLocalhost);
+    for (const char* h : {"localhost", "127.0.0.1", "127.1.2.3", "::1", "[::1]"}) {
+        INFO(h);
+        CHECK_FALSE(proxyExcludes(jump, h));
+    }
+    jump.excludeHosts = "*.lan";
+    CHECK(proxyExcludes(jump, "nas.lan"));
+    CHECK_FALSE(proxyExcludes(jump, "db.example"));
 }
 
 TEST_CASE("proxy: telnet/command template expansion", "[net][proxy]") {

@@ -11,8 +11,12 @@
  * --exe defaults to the Debug build: ../build/vs/Debug/SSHTermaq.exe, or on macOS
  * ../build/mac-<arch>/Debug/SSHTermaq.app/Contents/MacOS/SSHTermaq.
  * A fresh temporary data directory is used unless --data-dir is given (the user's real data is never touched).
- * The steps module default export receives (page, { out, exe, dataDir, bridge, platform }) where bridge(ch, ...args)
- * performs a raw bridge invoke from the page and platform is process.platform.
+ * The steps module default export receives (page, { out, exe, dataDir, bridge, platform, restart }) where
+ * bridge(ch, ...args) performs a raw bridge invoke from the page and platform is process.platform.
+ * restart({ before, args }) ends the app, awaits before() (e.g. to change files in the data folder while the app is
+ * not running), starts it again on the same data folder with the extra args and resolves to the new { page, bridge }.
+ * The module may also export `options` ({ updateCheck: true } is the same as --update-check) and
+ * `prepare({ dataDir })`, which runs before the first start.
  * The app is started with --no-update-check, so it never asks GitHub for a new version and never shows the notice;
  * --update-check leaves the version check on (to check it in the real app).
  */
@@ -40,11 +44,10 @@ const steps = opt('steps');
 const port = Number(opt('port', 9333));
 const tempData = !opt('data-dir');
 const dataDir = opt('data-dir') ? resolve(opt('data-dir')) : mkdtempSync(join(tmpdir(), 'sshtermaq-e2e-'));
-const extra = [...(flag('update-check') ? [] : ['--no-update-check']), ...(opt('args', '') || '').split(' ').filter(Boolean)];
 const onExit = (code) => console.log(`app exited with code ${code}`);
 
 /** Windows: WebView2 with remote debugging, Playwright over CDP. */
-async function openWindowsApp() {
+async function openWindowsApp(extra, port) {
   const { chromium } = await import('playwright-core');
   const child = spawn(exe, ['--data-dir', dataDir, ...extra], {
     env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
@@ -65,13 +68,27 @@ async function openWindowsApp() {
       await new Promise((r) => setTimeout(r, 500));
     }
   }
+  /** Ends the app and waits until it and its WebView2 browser are gone (a restart reuses the data folder). */
   const close = async () => {
     try {
       await browser?.close();
     } catch {
       /* ignore */
     }
-    if (!exited) child.kill();
+    if (!exited) {
+      const gone = new Promise((r) => child.once('exit', r));
+      child.kill();
+      await Promise.race([gone, new Promise((r) => setTimeout(r, 10000))]);
+    }
+    // The browser process outlives the app briefly; it still holds the data folder's WebView2 profile.
+    for (let i = 0; i < 40; i++) {
+      try {
+        await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(500) });
+      } catch {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
   };
   if (!browser) {
     await close();
@@ -110,28 +127,41 @@ async function openWindowsApp() {
 }
 
 /** macOS: the automation socket (./macApp.mjs). */
-async function openMac() {
+async function openMac(extra, n) {
   const { openMacApp } = await import('./macApp.mjs');
-  return openMacApp({ exe, dataDir, extra, socketPath: join(tmpdir(), `sshtermaq-auto-${process.pid}.sock`), onExit });
+  return openMacApp({ exe, dataDir, extra, socketPath: join(tmpdir(), `sshtermaq-auto-${process.pid}-${n}.sock`), onExit });
 }
 
 let app;
 let code = 0;
+let launches = 0;
+const logs = [];
 try {
-  app = isMac ? await openMac() : await openWindowsApp();
-  const { page, bridge } = app;
-  const logs = [];
-  page.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`));
-  page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
-  await page.waitForSelector('.app', { timeout: 15000 });
-  await page.waitForTimeout(800);
+  const mod = steps ? await import(pathToFileURL(resolve(process.cwd(), steps)).href) : null;
+  const updateCheck = flag('update-check') || mod?.options?.updateCheck === true;
+  const baseArgs = [...(updateCheck ? [] : ['--no-update-check']), ...(opt('args', '') || '').split(' ').filter(Boolean)];
+  /** Starts the app (again: on a new debugging port / socket) and waits for its page. */
+  const launch = async (more = []) => {
+    const n = launches++;
+    app = isMac ? await openMac([...baseArgs, ...more], n) : await openWindowsApp([...baseArgs, ...more], port + n);
+    app.page.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`));
+    app.page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
+    await app.page.waitForSelector('.app', { timeout: 15000 });
+    await app.page.waitForTimeout(800);
+    return { page: app.page, bridge: app.bridge };
+  };
+  const restart = async ({ before, args: more } = {}) => {
+    await app.close();
+    app = undefined;
+    await before?.();
+    return launch(more);
+  };
 
+  await mod?.prepare?.({ dataDir });
+  const { page, bridge } = await launch();
   mkdirSync(dirname(out), { recursive: true });  // before the steps: they save screenshots next to --out too
-  if (steps) {
-    const mod = await import(pathToFileURL(resolve(process.cwd(), steps)).href);
-    await mod.default(page, { out, exe, dataDir, bridge, platform: process.platform });
-  }
-  await page.screenshot({ path: out });
+  if (mod) await mod.default(page, { out, exe, dataDir, bridge, platform: process.platform, restart });
+  await app.page.screenshot({ path: out });
   console.log(`screenshot: ${out}`);
   const errors = logs.filter((l) => l.startsWith('[error]') || l.startsWith('[pageerror]'));
   if (errors.length) console.log('console errors:\n' + errors.join('\n'));

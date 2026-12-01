@@ -513,14 +513,17 @@ export function ProxySection() {
           <FormField label="Exclude hosts" hint="Comma or space separated patterns that bypass the proxy, e.g. *.local, 10.*">
             <TextInput className="mono-input" value={p.excludeHosts} onChange={(v) => update((d) => void (d.proxy.excludeHosts = v))} placeholder="(none)" />
           </FormField>
-          <div className="dlg-rows">
-            <ToggleRow
-              label="Use the proxy for local addresses"
-              description="Also proxy connections to localhost, 127.0.0.0/8 and ::1."
-              checked={p.proxyLocalhost}
-              onChange={(v) => update((d) => void (d.proxy.proxyLocalhost = v))}
-            />
-          </div>
+          {/* A jump host always carries local addresses: behind it, localhost is the jump host's own. */}
+          {p.type !== 'ssh' && (
+            <div className="dlg-rows">
+              <ToggleRow
+                label="Use the proxy for local addresses"
+                description="Also proxy connections to localhost, 127.0.0.0/8 and ::1."
+                checked={p.proxyLocalhost}
+                onChange={(v) => update((d) => void (d.proxy.proxyLocalhost = v))}
+              />
+            </div>
+          )}
           {p.type !== 'command' && (
             <FormField label="Resolve host names at the proxy" hint="Auto = yes for SOCKS 4a/5 and HTTP">
               <SegmentedControl value={p.dnsAtProxy} options={TRISTATE_OPTIONS} onChange={(v) => update((d) => void (d.proxy.dnsAtProxy = v))} />

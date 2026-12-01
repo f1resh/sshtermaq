@@ -241,6 +241,12 @@ public:
         return out;
     }
 
+    /** The listing's own times (when each object was uploaded): the original times are a request per file, which a
+     *  folder of thousands pays every time it is shown. stat() and transfers still read them. */
+    std::vector<RemoteEntry> listForView(const std::string& path, const std::atomic<bool>* cancel) override {
+        return list(path, false, cancel);
+    }
+
     std::optional<SftpEntry> stat(const std::string& path, bool) override {
         const std::string p = normalizePath(path);
         const Loc l = locate(p);
@@ -813,6 +819,13 @@ public:
     void abort() noexcept override {
         if (finished_) return;
         finished_ = true;
+        // Whether a part had failed before: the parts still in flight fail now too, because they are cancelled here,
+        // and that is no failure of the upload.
+        bool failedBefore;
+        {
+            std::lock_guard lk(st_->m);
+            failedBefore = st_->failed;
+        }
         st_->cancel = true;
         st_->cv.notify_all();
         {
@@ -822,7 +835,7 @@ public:
         if (st_->uploadId.empty()) return;
         // A failed upload (the network, the service) stays open so that uploading again continues it; a cancelled
         // one (the user) is aborted.
-        if (st_->failed && !userCancelled_ && !st_->fs->lost()) {
+        if (failedBefore && !userCancelled_ && !st_->fs->lost()) {
             st_->fs->rememberUpload(st_->where, OpenUpload{st_->uploadId, st_->spec.size, st_->spec.mtime, st_->partSize});
             if (st_->fs->connection().log)
                 st_->fs->connection().log(LogLevel::Info, "S3: the upload of " + st_->loc.key + " can be continued (" +
@@ -833,6 +846,12 @@ public:
             st_->fs->client()->abortMultipartUpload(st_->loc.bucket, st_->loc.key, st_->uploadId);
         } catch (const std::exception&) {
         }
+    }
+
+    /** The user cancelled, whether it showed up in a progress report or elsewhere: the upload is aborted, never kept. */
+    void cancel() noexcept override {
+        userCancelled_ = true;
+        abort();
     }
 
 private:

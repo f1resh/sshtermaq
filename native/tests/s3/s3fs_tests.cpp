@@ -12,6 +12,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <optional>
 #include <set>
 #include <thread>
 
@@ -138,6 +141,33 @@ TEST_CASE("s3fs: buckets at the root, folders, stat, capabilities") {
     CHECK_FALSE(f.server.get("bucket", "new folder/"));
     CHECK_THROWS_AS(f.fs->removeTree("/bucket", nullptr), SftpError);
     CHECK_THROWS_AS(f.fs->unlink("/bucket"), SftpError);
+}
+
+TEST_CASE("s3fs: a folder to show is one listing; synchronize, transfers and stat get the original times") {
+    S3FsFixture f;
+    f.server.put("bucket", "kept.txt", "K", 1700000000000, {{"mtime", "1600000000"}});  // uploaded with its own time
+    f.server.put("bucket", "plain.txt", "P", 1700000000000);
+    for (int i = 0; i < 50; ++i) f.server.put("bucket", "many/" + std::to_string(i), "x", 1700000000000, {{"mtime", "1600000000"}});
+    const auto timeOf = [](const std::vector<RemoteEntry>& entries, const std::string& name) -> int64_t {
+        for (const auto& e : entries)
+            if (e.entry.name == name) return e.entry.mtime;
+        return -1;
+    };
+
+    // The file manager and the side panel: the listing's times (the upload), no request per file.
+    const int heads = f.server.count("HeadObject");
+    const auto view = f.fs->listForView("/bucket");
+    CHECK(names(view) == std::set<std::string>{"kept.txt", "plain.txt", "many/"});
+    CHECK(timeOf(view, "kept.txt") == 1700000000000);
+    CHECK(f.fs->listForView("/bucket/many").size() == 50);
+    CHECK(f.server.count("HeadObject") == heads);
+
+    // Synchronize and folder transfers: the original time where there is one, one request per file.
+    const auto exact = f.fs->list("/bucket", true);
+    CHECK(timeOf(exact, "kept.txt") == 1600000000000);
+    CHECK(timeOf(exact, "plain.txt") == 1700000000000);
+    CHECK(f.server.count("HeadObject") == heads + 2);
+    CHECK(f.fs->stat("/bucket/kept.txt", true)->mtime == 1600000000000);
 }
 
 TEST_CASE("s3fs: a session bucket is the root; the start folder is home") {
@@ -345,6 +375,82 @@ TEST_CASE("s3fs: a failed multipart upload is continued; a cancelled one is abor
     CHECK(bufferedNow() == base);
     CHECK(f.server.openUploads() == 0);
     CHECK(f.server.get("bucket", "keep.bin")->data == "old content");
+}
+
+TEST_CASE("s3fs: an upload stopped while parts are in flight is aborted on the server") {
+    // The server holds every part upload until released: abort() / cancel() run with parts in flight. They are
+    // cancelled then, and that is no failure of the upload: it must not be kept "to be continued".
+    struct Gate {  // declared before the server, so it outlives the server's threads
+        std::mutex m;
+        std::condition_variable cv;
+        bool open = false;
+        int held = 0;
+        void release() {
+            {
+                std::lock_guard lk(m);
+                open = true;
+            }
+            cv.notify_all();
+        }
+    } gate;
+    struct ReleaseAtEnd {  // also when a REQUIRE fails: the held requests must end before the server does
+        Gate& g;
+        ~ReleaseAtEnd() { g.release(); }
+    };
+    S3FsFixture f;
+    ReleaseAtEnd releaseAtEnd{gate};
+    const std::string data = patternData(40ull << 20);
+    f.server.setFault([&](const TestHttpRequest&, const std::string& op) -> std::optional<TestHttpResponse> {
+        if (op != "UploadPart") return std::nullopt;
+        std::unique_lock lk(gate.m);
+        ++gate.held;
+        gate.cv.notify_all();
+        gate.cv.wait(lk, [&] { return gate.open; });
+        return std::nullopt;
+    });
+    WriteSpec spec;
+    spec.size = data.size();
+    auto w = f.fs->openWrite("/bucket/held.bin", spec);
+    w->write(std::make_shared<std::string>(data.substr(0, 16ull << 20)), [](uint64_t) {});  // two parts go out
+    {
+        std::unique_lock lk(gate.m);
+        REQUIRE(gate.cv.wait_for(lk, std::chrono::seconds(10), [&] { return gate.held >= 2; }));
+    }
+    REQUIRE(f.server.openUploads() == 1);
+
+    SECTION("an error elsewhere (abort): no part had failed, so nothing is kept") { w->abort(); }
+    SECTION("the user (cancel)") { w->cancel(); }
+
+    gate.release();
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));  // the held parts are answered (too late)
+    CHECK(f.server.openUploads() == 0);
+    CHECK_FALSE(f.server.get("bucket", "held.bin"));
+}
+
+TEST_CASE("s3fs: a cancelled upload is aborted, also when a part had failed before") {
+    S3FsFixture f;
+    const std::string data = patternData(40ull << 20);
+    f.server.setFault([&](const TestHttpRequest& r, const std::string& op) -> std::optional<TestHttpResponse> {
+        if (op != "UploadPart" || r.param("partNumber") != "1") return std::nullopt;
+        TestHttpResponse e;
+        e.status = 400;
+        e.body = "<Error><Code>InvalidRequest</Code><Message>injected</Message></Error>";
+        return e;
+    });
+    WriteSpec spec;
+    spec.size = data.size();
+    auto w = f.fs->openWrite("/bucket/failed.bin", spec);
+    bool failed = false;
+    try {
+        for (size_t off = 0; off < data.size(); off += 256 * 1024)
+            w->write(std::make_shared<std::string>(data.substr(off, 256 * 1024)), [](uint64_t) {});
+        w->finish(0, [](uint64_t) {});
+    } catch (const SftpError&) {
+        failed = true;
+    }
+    REQUIRE(failed);
+    w->cancel();  // a failure would keep it for the next try; the user cancelling does not
+    CHECK(f.server.openUploads() == 0);
 }
 
 TEST_CASE("s3fs: memory stays bounded by the parts in flight") {

@@ -942,7 +942,7 @@ struct TransferEngine::Impl : std::enable_shared_from_this<TransferEngine::Impl>
             w->finish(spec.mtime, progress);
             w.reset();
         } catch (const Cancelled&) {
-            if (w) w->abort();
+            if (w) w->cancel();  // nothing kept for later, also when parts had failed on the way
             if (offset == 0 && !caps.atomicWrites) {
                 try {
                     rfs.unlink(target);  // remove the incomplete copy (best effort)

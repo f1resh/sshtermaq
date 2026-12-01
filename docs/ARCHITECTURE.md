@@ -298,7 +298,12 @@ drives it like any files pane (`conn:open` → status → `sftp:open`).
     `folder/` object marks a new folder.
   - Downloads: 8 MB ranges, `parallelParts` at a time, handed on in file order, each with `If-Match: <ETag>`.
   - Uploads: one PUT, or a multipart upload. A failed one stays open and continues on the next upload of the same
-    file in the session; a cancelled one is aborted.
+    file in the session; a cancelled one is aborted (`RemoteWriter::cancel`, which the engine calls for the user's
+    cancel; parts that fail because the abort cancelled them do not count as a failure).
+  - Times: an upload keeps the file's own time in the object's metadata (`x-amz-meta-mtime`). Reading it back is
+    one `HEAD` per file, so a folder shown in the file manager or the side panel (`RemoteFs::listForView`) has
+    the listing's time, when the object was uploaded. `stat`, downloads, conflicts and synchronize read the original
+    time.
   - Rename / move: a server-side copy, then a delete (`UploadPartCopy` above 5 GB).
   - All requests run on a pool of at most 16 threads per session.
   - Capabilities tell the engine and the UI what differs: `resumeUploads` false, `atomicWrites` true, no `chmod` or
