@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy policy – SSHTermaq</title>
-  <meta name="description" content="SSHTermaq collects no data. What the app stores on your computer, and what this website does.">
+  <meta name="description" content="SSHTermaq collects no data. What the app stores on your computer, its daily version check, and what this website does.">
   <link rel="canonical" href="https://f1resh.github.io/sshtermaq/privacy.html">
   <meta name="theme-color" content="#0b0912">
   <link rel="icon" type="image/png" href="favicon.png">
@@ -28,26 +28,38 @@
   <main class="page">
     <div class="wrap narrow">
       <h1>Privacy policy</h1>
-      <p class="muted">Last updated: 23 October 2026</p>
+      <p class="muted">Last updated: 5 December 2026</p>
 
-      <p><strong>Short version: SSHTermaq collects nothing.</strong> It has no accounts, no analytics, no telemetry and no
-        update checks, and it sends nothing to its author or to anyone else.</p>
+      <p><strong>Short version: SSHTermaq collects nothing.</strong> It has no accounts, no analytics and no telemetry,
+        and it sends nothing to its author. The only request it makes on its own is a once-a-day check with GitHub for a
+        new version, which you can turn off.</p>
 
       <h2>The app</h2>
-      <p>SSHTermaq connects only to the servers, proxies and serial ports you tell it to use. What it keeps, it keeps on
-        your computer:</p>
+      <p>SSHTermaq connects only to the servers, proxies, serial ports and S3 storage you tell it to use (for an AWS
+        profile, also AWS's sign-in services, as the AWS command-line tools do). What it keeps, it keeps on your
+        computer:</p>
       <ul>
         <li><strong>Your sessions and settings</strong>, in <code>%APPDATA%\SSHTermaq</code> on Windows (or next to the
           program in a portable copy) and <code>~/Library/Application Support/SSHTermaq</code> on macOS.</li>
         <li><strong>The host keys of servers you trust</strong>, in the same folder.</li>
-        <li><strong>Passwords you choose to save</strong>, encrypted for your user account with Windows' data protection
-          (DPAPI) or with a key kept in the macOS Keychain.</li>
+        <li><strong>Passwords you choose to save, and the keys and logins you keep in Credentials</strong> (a linked key
+          file only by its path), encrypted for your user account with Windows' data protection (DPAPI) or with a key
+          kept in the macOS Keychain, and also with your master password when you set one.</li>
         <li><strong>Session logs</strong>, only when you turn logging on, in the file you choose.</li>
         <li><strong>An app log</strong> of program events and of the connections you open (server address and port,
-          start, end and errors), with no user names or passwords. It stays on your computer.</li>
+          start, end and errors) and of finished transfers (file name, size and time), with no user names or passwords.
+          It stays on your computer.</li>
       </ul>
       <p>Importing from PuTTY or OpenSSH reads their settings on your computer and copies them into SSHTermaq; nothing
         leaves your computer. You can delete everything SSHTermaq keeps by deleting the folders above.</p>
+
+      <h2>Checking for new versions</h2>
+      <p>Once a day at most, a few seconds after it starts, SSHTermaq asks GitHub for the latest published release (one
+        HTTPS request to <code>api.github.com</code>). Nothing about you or your computer is sent beyond what any HTTPS
+        request shows (your IP address). If a newer version exists, the app says so and links to its release page; it
+        never downloads or installs anything by itself.</p>
+      <p>You can turn the check off in Settings › About. The Microsoft Store version makes no check at all: the Store
+        updates it.</p>
 
       <h2>The Microsoft Store and app stores</h2>
       <p>If you install SSHTermaq from a store, the store's own privacy policy covers what the store collects (for

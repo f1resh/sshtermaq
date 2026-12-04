@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SSHTermaq – PuTTY-compatible SSH client for Windows and macOS</title>
-  <meta name="description" content="Free, open-source SSH client for Windows and macOS with tabs, split panes, local terminals, an SFTP file manager and one-click import of your PuTTY sessions. SSH, Telnet, Rlogin, Raw and serial.">
+  <meta name="description" content="Free, open-source SSH client for Windows and macOS with tabs, split panes, local terminals, an SFTP and S3 file manager, keys and logins in one place, and one-click import of your PuTTY sessions. SSH, Telnet, Rlogin, Raw and serial.">
   <link rel="canonical" href="https://f1resh.github.io/sshtermaq/">
   <meta name="theme-color" content="#0b0912">
   <link rel="icon" type="image/png" href="favicon.png">
@@ -12,7 +12,7 @@
 
   <meta property="og:type" content="website">
   <meta property="og:title" content="SSHTermaq – PuTTY-compatible SSH client for Windows and macOS">
-  <meta property="og:description" content="Tabs, split panes, an SFTP file manager and your PuTTY sessions. Free and open source.">
+  <meta property="og:description" content="Tabs, split panes, an SFTP and S3 file manager and your PuTTY sessions. Free and open source.">
   <meta property="og:url" content="https://f1resh.github.io/sshtermaq/">
   <meta property="og:image" content="https://f1resh.github.io/sshtermaq/og.png">
   <meta property="og:image:width" content="1280">
@@ -48,7 +48,7 @@
         <div class="hero__text">
           <p class="eyebrow">Free and open source · Windows and macOS</p>
           <h1>The SSH client for people who grew up on PuTTY</h1>
-          <p class="lead">SSHTermaq keeps everything PuTTY does – your sessions, keys and settings – and adds tabs, split panes and a real file manager. SSH, Telnet, Rlogin, Raw, serial, and the shells on your own computer.</p>
+          <p class="lead">SSHTermaq keeps everything PuTTY does – your sessions, keys and settings – and adds tabs, split panes and a real file manager. SSH, Telnet, Rlogin, Raw, serial, S3 storage, and the shells on your own computer.</p>
           <div class="hero__actions">
             <a class="button button--primary" id="primary-download" href="https://github.com/f1resh/sshtermaq/releases/latest">
               <span id="primary-label">Download</span>
@@ -100,6 +100,28 @@
 
         <article class="feature">
           <div class="feature__text">
+            <h3>Your S3 buckets, in the same file manager</h3>
+            <p>Open Amazon S3 or any S3-compatible storage – Cloudflare R2, Backblaze B2, Wasabi, MinIO – next to your servers. Sign in with an access key, an AWS profile (with MFA or single sign-on) or anonymously, move large files in parallel parts, and share a file with a link that expires.</p>
+          </div>
+          <picture class="shot">
+            <source srcset="img/s3-file-manager.avif" type="image/avif">
+            <img src="img/s3-file-manager.png" width="1600" height="1048" loading="lazy" alt="The file manager with this computer on the left and an S3 bucket on the right">
+          </picture>
+        </article>
+
+        <article class="feature feature--flip">
+          <div class="feature__text">
+            <h3>Keys and logins in one place</h3>
+            <p>Keep your SSH keys and logins in Credentials and pick one for each session, or for a whole folder at once. Paste a key or link a key file, let the app remember a passphrase, lock everything with an optional master password, and take it all to another computer in one encrypted file.</p>
+          </div>
+          <picture class="shot">
+            <source srcset="img/credentials.avif" type="image/avif">
+            <img src="img/credentials.png" width="1600" height="1048" loading="lazy" alt="Settings › Credentials listing keys and logins">
+          </picture>
+        </article>
+
+        <article class="feature">
+          <div class="feature__text">
             <h3>Find anything in a keystroke</h3>
             <p>The command palette finds sessions and commands as you type. Sessions live in folders with colours and notes, and every shortcut can be changed.</p>
           </div>
@@ -140,7 +162,7 @@
               <img src="img/host-key.png" width="1600" height="1048" loading="lazy" alt="A prompt asking whether to trust a new server's host key">
             </picture>
             <h3>Safe by default</h3>
-            <p>Host keys are checked on every connection, and saved passwords are encrypted by the operating system.</p>
+            <p>Host keys are checked on every connection, saved passwords and keys are encrypted by the operating system, and Credentials can be locked with a master password.</p>
           </article>
         </div>
 
@@ -154,6 +176,9 @@
             <li><strong>Getting there:</strong> jump hosts, SOCKS, HTTP and Telnet proxies, proxy commands</li>
             <li><strong>Terminal:</strong> PuTTY's keyboard modes and character sets, find, zoom, copy on select</li>
             <li><strong>Links:</strong> <code>ssh://</code>, <code>sftp://</code>, <code>scp://</code> and <code>telnet://</code> open in SSHTermaq</li>
+            <li><strong>Old servers:</strong> a per-session switch for servers that only speak SHA-1 <code>ssh-rsa</code></li>
+            <li><strong>Transfers:</strong> the size, number of files and time of every finished transfer</li>
+            <li><strong>New versions:</strong> a notice in the title bar when one is out (you can turn it off)</li>
           </ul>
         </div>
       </div>
@@ -272,15 +297,15 @@
         </details>
         <details>
           <summary>Where are my sessions stored?</summary>
-          <p>On your computer only: in <code>%APPDATA%\SSHTermaq</code> on Windows and <code>~/Library/Application Support/SSHTermaq</code> on macOS. On Windows a portable copy can keep everything next to the program instead.</p>
+          <p>On your computer only: in <code>%APPDATA%\SSHTermaq</code> on Windows and <code>~/Library/Application Support/SSHTermaq</code> on macOS. On Windows a portable copy can keep everything next to the program instead. Keys and passwords in Credentials can be read only by your user account on that computer; use Export in Settings › Credentials to move them.</p>
         </details>
         <details>
           <summary>Are my passwords safe?</summary>
-          <p>Saving a password is optional. When you do, it is encrypted with the operating system's protection for your user account (Windows DPAPI, or a key kept in the macOS Keychain). Keys and agents are always the better choice, and both are supported.</p>
+          <p>Saving a password is optional. When you do, it is encrypted with the operating system's protection for your user account (Windows DPAPI, or a key kept in the macOS Keychain). Keys and logins kept in Credentials are protected the same way, and you can add a master password on top. Keys and agents are always the better choice, and both are supported.</p>
         </details>
         <details>
           <summary>Does it send anything anywhere?</summary>
-          <p>No. SSHTermaq connects only to the servers you open, and has no telemetry or update pings. See the <a href="privacy.html">privacy policy</a>.</p>
+          <p>Nothing about you. SSHTermaq connects only to the servers and storage you open, and has no telemetry. Once a day it asks GitHub whether a new version is out; you can turn that off in Settings › About, and the Microsoft Store version doesn't ask, because the Store updates it. See the <a href="privacy.html">privacy policy</a>.</p>
         </details>
         <details>
           <summary>Windows says "Windows protected your PC". Is that normal?</summary>
