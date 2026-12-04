@@ -105,7 +105,7 @@ export function CredentialsPage() {
             return (
               <div key={k.id} className="dlg-table__row vault-row" data-key-id={k.id}>
                 <span className="vault-name" title={k.comment || k.name}>
-                  <KeyRound size={13} className="muted" /> {k.name}
+                  <KeyRound size={13} className="muted" /> <span className="vault-name__text">{k.name}</span>
                 </span>
                 <span className="muted">{shortKeyType(k.keyType)}</span>
                 <span className="mono-text vault-fp" title={k.fingerprint}>
@@ -115,7 +115,9 @@ export function CredentialsPage() {
                   {k.kind === 'stored' ? <Badge>Stored</Badge> : <span className="mono-text vault-path">{k.path.split(/[\\/]/).pop()}</span>}
                   {k.missing && <Badge tone="danger">File missing</Badge>}
                   {(k.encrypted || k.passphraseRemembered) && (
-                    <Badge tone="success">{k.passphraseRemembered ? 'Passphrase remembered' : 'Passphrase'}</Badge>
+                    <Badge tone="success" title={k.passphraseRemembered ? 'Passphrase remembered' : 'Passphrase protected'}>
+                      {k.passphraseRemembered ? 'Passphrase remembered' : 'Passphrase'}
+                    </Badge>
                   )}
                 </span>
                 <span className="muted">{usedBy(users, viaLogins)}</span>
@@ -168,10 +170,12 @@ export function CredentialsPage() {
         <div className="dlg-table__body">
           {logins.map((l) => (
             <div key={l.id} className="dlg-table__row vault-login-row" data-login-id={l.id}>
-              <span className="vault-name">
-                <UserRound size={13} className="muted" /> {l.name}
+              <span className="vault-name" title={l.name}>
+                <UserRound size={13} className="muted" /> <span className="vault-name__text">{l.name}</span>
               </span>
-              <span className="mono-text">{l.username}</span>
+              <span className="mono-text vault-user" title={l.username}>
+                {l.username}
+              </span>
               <span className="muted">{loginSummary(l, keys)}</span>
               <span className="muted">{usedBy(sessionsUsingLogin(l.id, sessions).length, 0)}</span>
               <span className="vault-actions">

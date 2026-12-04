@@ -1646,7 +1646,8 @@
 }
 .vault-table .vault-row {
   display: grid;
-  grid-template-columns: minmax(120px, 1.3fr) 80px minmax(110px, 1.2fr) minmax(120px, 1.6fr) 90px 128px;
+  /* Name, type, fingerprint (cut short anyway), where (room for "Passphrase remembered"), used by, actions. */
+  grid-template-columns: minmax(110px, 1.3fr) 76px minmax(80px, 1fr) minmax(150px, 1.4fr) 84px 128px;
   align-items: center;
   gap: 10px;
 }
@@ -1656,6 +1657,14 @@
   gap: 6px;
   overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.vault-name > svg {
+  flex: none;  /* a long name is cut short, the icon keeps its size */
+}
+.vault-name__text {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 .vault-fp,
@@ -1672,6 +1681,14 @@
   gap: 3px 6px;
   min-width: 0;
 }
+.vault-where .dlg-badge {
+  /* Never into "Used by": cut short in a narrower column (the badge's title has the whole text). */
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 18px;
+}
 .vault-actions {
   display: flex;
   justify-content: flex-end;
@@ -1679,9 +1696,16 @@
 }
 .vault-table .vault-login-row {
   display: grid;
-  grid-template-columns: minmax(120px, 1.2fr) minmax(80px, 0.8fr) minmax(160px, 2fr) 90px 100px;
+  /* The user column fits an S3 access key ID (20 characters). */
+  grid-template-columns: minmax(110px, 1.3fr) minmax(80px, 1.4fr) minmax(120px, 1.3fr) 90px 100px;
   align-items: center;
   gap: 10px;
+}
+.vault-user {
+  /* Never into "Signs in with": cut short in a narrower column (its title has the whole name). */
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .vault-source__buttons {
   display: flex;

@@ -11,7 +11,7 @@
 
 <p align="center">
   For sysadmins, network engineers and developers who know PuTTY and want the same settings in a modern workspace,
-  on the PC and on the Mac. It also speaks Telnet, Rlogin, Raw TCP and serial ports, and opens local shells.
+  on the PC and on the Mac. It also speaks Telnet, Rlogin, Raw TCP and serial ports, opens local shells and browses S3 storage.
 </p>
 
 <p align="center">
@@ -49,6 +49,9 @@
   - An SFTP panel next to any SSH terminal, on the terminal's own connection (no second login).
   - A WinSCP-style two-pane tab with drag and drop, a transfer queue, resume, edit-on-server and folder sync.
   - Falls back to SCP on routers and other servers without SFTP.
+  - S3 storage too: Amazon S3 and S3-compatible services, in the same file manager.
+- **Keys and logins in one place.** Credentials keeps your SSH keys and logins, chosen per session, with remembered
+  passphrases, an optional master password and an encrypted export.
 - **Tunnels and jump hosts.** Local, remote and dynamic (SOCKS) port forwarding, agent and X11 forwarding, jump hosts,
   and SOCKS, HTTP and Telnet proxies.
 - **One app on Windows and macOS.**
@@ -77,6 +80,8 @@
 | **PuTTY import:** sessions and host keys in one click | **Session editor:** PuTTY's settings, including tunnels |
 | <img src="docs/images/broadcast.png" alt="Three panes running the same command with broadcast input on"> | <img src="docs/images/welcome.png" alt="Welcome screen with quick connect and recent sessions"> |
 | **Split panes** with broadcast input | **Welcome screen:** quick connect and recent sessions |
+| <img src="docs/images/s3-file-manager.png" alt="The file manager with this computer on the left and an S3 bucket on the right"> | <img src="docs/images/credentials.png" alt="Settings › Credentials listing keys and logins"> |
+| **S3 storage** in the same file manager | **Credentials:** keys and logins in one place |
 
 The screenshots are from macOS; the Windows version looks the same apart from the window buttons. The hosts, users
 and files in them are made up.
@@ -127,16 +132,17 @@ Get the files from the [latest release](https://github.com/f1resh/sshtermaq/rele
 | Protocols | SSH-2, Telnet (full option negotiation), Rlogin, Raw TCP, Serial (COM ports on Windows, `/dev/cu.*` on macOS, all line settings) |
 | Local terminal | Shells on this computer in tabs and split panes: Command Prompt, Windows PowerShell, PowerShell 7, Git Bash, Cygwin, MSYS2 and WSL distributions on Windows (Windows 10 1809+, ConPTY); your login shell (zsh), bash and the others in `/etc/shells` on macOS. Found automatically; any other program as a custom command line. Open with Ctrl+Shift+\` (macOS ⇧⌘T) or from the + menu; save them as sessions with a start folder and environment variables. Also from quick connect (`local:bash`, `local:pwsh`) and the command line (`-local`). New local terminals open in the folder the current shell reports (OSC 7, or OSC 9;9 for PowerShell and cmd), when it reports one. Restored tabs wait for Enter instead of starting shells by themselves |
 | SSH auth | Key files (OpenSSH, PEM, PuTTY PPK v2/v3 incl. Argon2 encrypted), agents (Pageant and the Windows OpenSSH agent; ssh-agent on macOS), keyboard-interactive (2FA), password; saved passwords encrypted for your user account (Windows DPAPI, macOS Keychain) |
-| Host keys | Known-hosts store with new/changed-key prompts (SHA256 + MD5), logical host names, import from PuTTY and OpenSSH `known_hosts`; servers older than OpenSSH 7.2 (SHA-1 `ssh-rsa` only) with a per-session switch, which a failed connection points to |
+| Credentials | SSH keys (linked key files, or pasted keys stored encrypted) and logins (user name with a password, a key and/or an agent) in Settings › Credentials, chosen per session ("Sign in with") or for a whole folder ("Use login ›"); S3 sessions can sign in with logins too. Remembered key passphrases, an optional master password (locked at every start, asked once), and export / import in one password-protected file. Stored secrets are encrypted for your user account (Windows DPAPI, macOS Keychain), and also with the master password when one is set |
+| Host keys | Known-hosts store with new/changed-key prompts (SHA256 + MD5), logical host names, import from PuTTY and OpenSSH `known_hosts`; servers older than OpenSSH 7.2 (SHA-1 `ssh-rsa` only) with a per-session switch, which a failed connection points to. After a changed host key is accepted, the saved password is not sent and forwarding and tunnels stay off |
 | Forwarding | Local (-L), remote (-R) and dynamic SOCKS4/4a/5 (-D) port forwarding, agent forwarding, X11 forwarding (the server only gets a fake cookie; the X server gets the real one from Xauthority, or none) |
-| Proxies | SOCKS 4/4a/5 (with auth), HTTP CONNECT, Telnet proxy, local proxy command, SSH jump host; exclusion lists |
+| Proxies | SOCKS 4/4a/5 (with auth), HTTP CONNECT, Telnet proxy, local proxy command, SSH jump host (`localhost` behind it means the jump host itself); exclusion lists |
 | Terminal | PuTTY keyboard modes (Backspace, Home/End, function-key variants, app cursor/keypad), local echo/line editing, charsets (UTF-8, ISO-8859-x, CP125x, KOI8, CP437/866, Shift_JIS, GBK, Big5, ...), bell modes, answerback, find, zoom, copy-on-select, right-click paste, bracketed paste, multi-line paste warning |
 | Sessions | Folders, colors, notes, duplicate, restart, renamable tabs and split panes (Ctrl+Shift+R, macOS ⇧⌘R; double-click a pane's header; kept after a restart, optionally), split panes with a title bar and close button, broadcast input to all panes, workspace restore, reconnect, session logging (printable / all / SSH debug, PuTTY `&H &Y &M &D &T &P` placeholders) |
 | File manager | See the next table |
-| Appearance | 15 app themes (the default is the neon-on-black SSHTermaq Neon), 30 terminal color schemes, custom scheme editor, configurable keybindings |
-| Keys | Key generator (Ed25519, RSA, ECDSA), inspect and convert between OpenSSH and PPK |
-| Import/export | PuTTY registry and `.reg` files, PuTTY for macOS / Unix's `~/.putty`, `~/.ssh/config` (ProxyJump, forwards, ...), JSON backup; export sessions to a PuTTY `.reg` file |
-| Links | `ssh://`, `sftp://`, `scp://` and `telnet://` links open in SSHTermaq |
+| Appearance | 15 app themes (the default is the neon-on-black SSHTermaq Neon), 30 terminal color schemes, custom scheme editor, configurable keybindings; terminal fonts chosen from those installed (monospace first), with suggestions that aren't installed marked and linked |
+| Keys | Key generator (Ed25519, RSA, ECDSA), inspect and convert between OpenSSH and PPK; save a new key straight to Credentials |
+| Import/export | PuTTY registry and `.reg` files, PuTTY for macOS / Unix's `~/.putty`, `~/.ssh/config` (ProxyJump, forwards, ...), JSON backup; export sessions to a PuTTY `.reg` file. Sessions that would run a command on this computer are marked, with the command shown |
+| Links | `ssh://`, `sftp://`, `scp://` and `telnet://` links open in SSHTermaq, after asking (any local command they would run is shown) |
 | New versions | Once a day the app asks GitHub whether a newer version is out and shows a chip in the title bar (release page, remind me tomorrow, skip this version). It never downloads anything; turn it off in Settings › About. The Microsoft Store version is updated by the Store instead |
 
 The file manager:
@@ -144,9 +150,11 @@ The file manager:
 | Part | What you get |
 |---|---|
 | Two ways to open it | An SFTP side panel next to any SSH terminal, on the terminal's own connection (no second login); or a WinSCP-style tab with this computer on the left, the server on the right and the transfer queue below, on its own connection or on a terminal's |
-| Protocols | SFTP, with automatic fallback to SCP for servers without SFTP (routers, BusyBox, Dropbear) |
-| Copying and moving | F5 / F6 or drag and drop: between the panes, and from Explorer, Finder or the desktop onto either pane. Local files can also be dragged out. "Upload as…" / "Download as…" (right-click) copy one item under a new name, or move it ("… as and delete …") |
-| Conflicts and resume | Overwrite / if newer / skip / resume / rename questions; interrupted transfers resume |
+| Protocols | SFTP, with automatic fallback to SCP for servers without SFTP (routers, BusyBox, Dropbear); S3 storage (next row) |
+| S3 storage | Amazon S3 and S3-compatible services (presets for Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces and MinIO, or any endpoint) in a file manager tab. Sign in with an access key, environment variables, an `~/.aws` profile (assume role with MFA, IAM Identity Center / SSO), a login from Credentials, or anonymously. Buckets at the top (or one bucket and a start folder), large files in parallel parts, "Copy link…" (a link valid for 1 hour to 7 days), "Copy s3:// path", self-signed certificates remembered like host keys, the system's proxy or an HTTP proxy. The list shows when each file was uploaded; downloads, conflicts and synchronize use the original time |
+| Copying and moving | F5 / F6 or drag and drop: between the panes, and from Explorer, Finder or the desktop onto either pane. Local files can also be dragged out. "Upload as…" / "Download as…" (right-click) copy one item under a new name, or move it ("… as and delete …"). Files keep their executable permission; links to folders are copied as folders |
+| Conflicts and resume | Overwrite / if newer / skip / resume / rename questions; interrupted transfers resume (a download only when the file on the server is unchanged) |
+| Transfer times | A finished transfer shows its size, number of files and time (hover: average speed, start and end); failed and cancelled ones say how long they ran. The app log has one line per transfer |
 | File operations | Browse, rename, delete, permissions, bookmarks, find files on the server |
 | Editing on the server | Opens a server file in your editor and uploads it on every save |
 | Synchronizing folders | Shows a preview first |
@@ -160,6 +168,7 @@ SSHTermaq.exe [-ssh|-telnet|-rlogin|-raw|-serial] [user@]host[:port] [-P port] [
 SSHTermaq.exe ssh://user@host:2222   telnet://host   @"Saved Session"
 SSHTermaq.exe sftp://user@host/var/www   scp://user@router        (open the file manager)
 SSHTermaq.exe -local ["git bash" | pwsh | "<command line>"]       (a local terminal; alone: the default shell)
+SSHTermaq.exe s3://bucket/folder                                 (S3: the environment's keys, else the default profile)
 SSHTermaq.exe --version                                          (version and build id, also -V)
 SSHTermaq.exe --no-update-check                                  (no version check in this run)
 ```
@@ -189,10 +198,14 @@ run side by side.
 On Windows, a file named `portable.flag` next to `SSHTermaq.exe` keeps everything in a `data` folder beside the program
 instead.
 
+Keys and passwords stored in Credentials are encrypted for your user account on that computer, so a copied data folder
+cannot read them elsewhere. To move them, use Export and Import in Settings › Credentials.
+
 ### Privacy
 
-SSHTermaq collects nothing: no accounts, analytics, telemetry or update checks. It connects only to the servers you
-choose. Details: [privacy policy](https://f1resh.github.io/sshtermaq/privacy.html).
+SSHTermaq collects nothing: no accounts, analytics or telemetry. It connects only to the servers and storage you
+choose, plus one request a day to GitHub to see whether a new version is out (off in Settings › About; the Microsoft
+Store version makes none). Details: [privacy policy](https://f1resh.github.io/sshtermaq/privacy.html).
 
 ## Not supported (yet)
 
@@ -205,6 +218,11 @@ The file manager over SCP (servers without SFTP) has these limits:
 - Folders are listed with `ls`, so file names containing line breaks are not shown and times may only be precise to
   the minute.
 - The server needs a POSIX shell.
+
+S3 storage in the file manager has these limits: buckets are not created or deleted in the app; no permissions,
+links or setting a file's time; an interrupted upload continues only while the session stays open; moving a folder
+shows no progress and cannot be cancelled. `s3://` works in quick connect and on the command line, but is not
+registered as a link with the system.
 
 Remote-to-remote copies and text-mode (CRLF) transfers are not available.
 
@@ -257,10 +275,13 @@ How everything is tested, the full list of tests and how to run each part: [docs
 - **Native (Catch2):** `build\vs\Debug\st_test_*.exe`.
   - What they cover:
     - core, store, CLI, session manager, charsets, logging, sockets, proxies, Telnet/Rlogin/Raw;
-    - SSH: all auth methods incl. Pageant, host keys, shell, exec, resize, signals, L/R/D forwarding, jump hosts;
+    - SSH: all auth methods incl. Pageant, host keys, shell, exec, resize, signals, L/R/D forwarding, jump hosts,
+      Credentials (keys, logins, the master password);
     - keys: PPK v2/v3, cross-checked with PuTTY's `plink`;
     - PuTTY import: host-key conversion verified against `ssh-keygen` fingerprints;
     - SFTP; local terminals (ConPTY on Windows, pseudo-terminals on macOS); the host window's policy; the platform layer (files, local files, drag & drop).
+    - S3: signing (AWS's test suite), the HTTP client, sign-in methods and the S3 file system, against a fake S3
+      service (`st_tests3server`) that checks every request's signature;
   - Integration tests run against an in-process libssh test server (`native/tests/support`), itself validated with
     PuTTY's `plink` and `psftp`.
   - `st_testserver.exe --port 2222` runs that server standalone for manual testing (user `test`, password `secret`).
@@ -272,7 +293,9 @@ How everything is tested, the full list of tests and how to run each part: [docs
 - **UI in a browser (Playwright):** `cd ui; npm run test:e2e` runs the UI against the mock backend in Edge, in both
   the Windows and the macOS layout: sessions, terminals, local terminals, the SFTP panel and file manager, import,
   the key generator and settings. `cd ui; npm run coverage` shows the UI's line coverage by area.
-- **End-to-end:** `node ui/scripts/app.mjs --steps <file>` drives the real app over the WebView2 DevTools protocol.
+- **End-to-end:** `node ui/scripts/app.mjs --steps <file>` drives the real app (Windows: over WebView2's DevTools
+  protocol; macOS: a Debug build's automation socket). `ui/scripts/checks/` has checks against the test SSH and S3
+  servers and, anonymously, real AWS.
 
 ## Architecture
 

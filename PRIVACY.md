@@ -1,8 +1,8 @@
 # SSHTermaq privacy policy
 
-*Last updated: 24 November 2026*
+*Last updated: 5 December 2026*
 
-SSHTermaq is an SSH, Telnet, Rlogin, Raw and serial client that runs on your own computer. It has no account, no
+SSHTermaq is an SSH, Telnet, Rlogin, Raw, serial and S3 storage client that runs on your own computer. It has no account, no
 online service and no analytics.
 
 ## What SSHTermaq does not do
@@ -21,16 +21,21 @@ SSHTermaq keeps these in its data folder (Windows: `%APPDATA%\SSHTermaq`; macOS:
 - trusted host keys;
 - passwords you choose to save, encrypted for your user account (Windows DPAPI; on macOS with a key kept in your
   login Keychain);
+- keys and logins you keep in Credentials: a linked key file only by its path; pasted keys, stored passwords and
+  remembered passphrases encrypted for your user account, and also with your master password when you set one. An
+  export of Credentials goes only into the file you choose, encrypted with the password you give;
 - session logs, only when you turn logging on for a session;
-- an application log of program events and of the connections you open (server address and port, start, end and errors), which contains no user names or passwords and is never sent anywhere.
+- an application log of program events and of the connections you open (server address and port, start, end and errors) and of finished file transfers (the file or folder name, its size and the time it took), which contains no user names or passwords and is never sent anywhere.
 
 Deleting the data folder (or uninstalling the app from the Microsoft Store, which removes its package data) removes all
 of it.
 
 ## Connections you make
-SSHTermaq connects only to the hosts, proxies, jump hosts and serial ports you configure, and sends them what an SSH,
-Telnet, Rlogin, Raw or serial connection needs (for example your user name and the authentication you choose). What
-those servers do with it is governed by their owners' policies.
+SSHTermaq connects only to the hosts, proxies, jump hosts, serial ports and S3 storage services you configure, and
+sends them what the connection needs (for example your user name and the authentication you choose). For an S3
+session that signs in with an AWS profile, it may also ask AWS's sign-in services for temporary credentials (AWS STS,
+or IAM Identity Center for single sign-on), as the AWS command-line tools do. What those servers do with it is
+governed by their owners' policies.
 
 Links in the app (such as the project page on GitHub) open in your web browser; GitHub's own privacy statement applies
 there.

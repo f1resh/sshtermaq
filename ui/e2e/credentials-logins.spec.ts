@@ -110,4 +110,44 @@ test.describe('Credentials: logins', () => {
     const again = await openCredentials(app);
     await expect(loginRow(again, 'deploy@prod')).toContainText('2 sessions');
   });
+
+  test('long values stay in their columns: an S3 access key as the user, "Passphrase remembered", a long name', async ({ app }) => {
+    const name = 'media-archive storage account (S3)';
+    const dialog = await openCredentials(app);
+    await dialog.getByRole('button', { name: 'New login…' }).click();
+    const form = app.getByRole('dialog', { name: 'New login' });
+    await form.getByRole('textbox', { name: 'Login name' }).fill(name);
+    await form.getByRole('textbox', { name: 'User name' }).fill('AKIAIOSFODNN7EXAMPLE');
+    await form.getByRole('textbox', { name: 'Password to store' }).fill('secret');
+    await form.getByRole('button', { name: 'Add login' }).click();
+    await expect(form).toBeHidden();
+
+    // "router" starts with its passphrase remembered (src/bridge/mock/core.ts, seedVault).
+    const badge = dialog.locator('.vault-row', { hasText: 'router' }).getByText('Passphrase remembered');
+    const user = loginRow(dialog, name).getByText('AKIAIOSFODNN7EXAMPLE');
+    const nameCell = loginRow(dialog, name).locator('.vault-name');
+    /** Whether the text is shown whole, and whether the element ends before the next column starts. */
+    const fit = (l: Locator) =>
+      l.evaluate((el) => {
+        const cell = el.closest('.vault-where, .vault-name') ?? el;
+        const next = cell.nextElementSibling!.getBoundingClientRect();
+        return { whole: el.scrollWidth <= el.clientWidth, inside: el.getBoundingClientRect().right <= next.left };
+      });
+
+    // At the usual window size both are shown whole.
+    expect(await fit(badge)).toEqual({ whole: true, inside: true });
+    expect(await fit(user)).toEqual({ whole: true, inside: true });
+    // A name too long for its column is cut short beside a full-size icon; the tooltip has the whole name.
+    expect(await nameCell.locator('svg').evaluate((el) => el.getBoundingClientRect().width)).toBe(13);
+    expect((await fit(nameCell.locator('.vault-name__text'))).whole).toBe(false);
+    await expect(nameCell).toHaveAttribute('title', name);
+
+    // In a narrow window they are cut short, never into the next column; the tooltip has the whole text.
+    await app.setViewportSize({ width: 700, height: 700 });
+    await expect.poll(async () => (await fit(user)).whole).toBe(false);
+    expect((await fit(badge)).inside).toBe(true);
+    expect((await fit(user)).inside).toBe(true);
+    await expect(badge).toHaveAttribute('title', 'Passphrase remembered');
+    await expect(user).toHaveAttribute('title', 'AKIAIOSFODNN7EXAMPLE');
+  });
 });
