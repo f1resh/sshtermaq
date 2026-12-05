@@ -165,9 +165,17 @@ TEST_CASE("transfer: resume", "[sftp][transfer]") {
     const std::string big = pattern(2 * 1024 * 1024 + 77, 7);
     spit(r / "big.bin", big);
 
-    SECTION("an interrupted download continues its partial file") {
+    // An interrupted download leaves big.bin.st-partial and, next to it, the record of the remote file it came from.
+    setMtime(r / "big.bin", 1700000000);
+    auto record = [&](int64_t mtime) {
+        spit(l / "big.bin.st-partial.info",
+             Json{{"remote", "/big.bin"}, {"size", big.size()}, {"mtime", mtime}}.dump());
+    };
+
+    SECTION("an interrupted download continues its partial file when the remote file is unchanged") {
         // The partial file deliberately differs from the remote prefix: a resumed download keeps it.
         spit(l / "big.bin.st-partial", std::string(1000, 'X'));
+        record(1700000000);
         const std::string tid = f.download("/big.bin", l);
         CHECK(f.waitDone(tid)["state"] == "done");
         const std::string got = slurp(l / "big.bin");
@@ -175,6 +183,47 @@ TEST_CASE("transfer: resume", "[sftp][transfer]") {
         CHECK(got.substr(0, 1000) == std::string(1000, 'X'));
         CHECK(got.substr(1000) == big.substr(1000));
         CHECK_FALSE(fs::exists(l / "big.bin.st-partial"));
+        CHECK_FALSE(fs::exists(l / "big.bin.st-partial.info"));
+    }
+
+    SECTION("the remote file changed since (same size, other content and time): the whole file is fetched again") {
+        spit(l / "big.bin.st-partial", std::string(1000, 'X'));
+        record(1600000000);
+        const std::string tid = f.download("/big.bin", l);
+        CHECK(f.waitDone(tid)["state"] == "done");
+        CHECK(slurp(l / "big.bin") == big);
+        CHECK_FALSE(fs::exists(l / "big.bin.st-partial"));
+        CHECK_FALSE(fs::exists(l / "big.bin.st-partial.info"));
+    }
+
+    SECTION("a record of another file, or a broken one, starts over too") {
+        spit(l / "big.bin.st-partial", std::string(1000, 'X'));
+        spit(l / "big.bin.st-partial.info", Json{{"remote", "/other/big.bin"}, {"size", big.size()}, {"mtime", 1700000000}}.dump());
+        std::string tid = f.download("/big.bin", l);
+        CHECK(f.waitDone(tid)["state"] == "done");
+        CHECK(slurp(l / "big.bin") == big);
+        fs::remove(l / "big.bin");
+        spit(l / "big.bin.st-partial", std::string(1000, 'X'));
+        spit(l / "big.bin.st-partial.info", "{not json");
+        tid = f.download("/big.bin", l);
+        CHECK(f.waitDone(tid)["state"] == "done");
+        CHECK(slurp(l / "big.bin") == big);
+    }
+
+    SECTION("a partial file without a record (left by 1.1.0 or older) starts over") {
+        spit(l / "big.bin.st-partial", std::string(1000, 'X'));
+        const std::string tid = f.download("/big.bin", l);
+        CHECK(f.waitDone(tid)["state"] == "done");
+        CHECK(slurp(l / "big.bin") == big);
+        CHECK_FALSE(fs::exists(l / "big.bin.st-partial.info"));
+    }
+
+    SECTION("a cancelled fresh download leaves neither the partial file nor its record") {
+        const std::string tid = f.download("/big.bin", l, Json{{"conflict", "overwrite"}});
+        f.h.send("sftp:cancelTransfer", Json::array({tid}));
+        CHECK(f.waitDone(tid)["state"] == "cancelled");
+        CHECK_FALSE(fs::exists(l / "big.bin.st-partial"));
+        CHECK_FALSE(fs::exists(l / "big.bin.st-partial.info"));
     }
 
     SECTION("resume answer continues a shorter existing file") {
@@ -383,5 +432,32 @@ TEST_CASE("transfer: upload as / download as give the one item a new name", "[sf
         CHECK_THROWS(f.h.invoke("sftp:upload",
                                 Json::array({f.id, "/", Json::array({u8(l / "notes.txt")}), Json{{"targetName", "sub/x.txt"}}})));
         CHECK_THROWS(f.h.invoke("sftp:download", Json::array({f.id, Json::array({"/report.txt"}), u8(l), Json{{"targetName", ".."}}})));
+    }
+}
+
+TEST_CASE("transfer: start and end times of a transfer", "[sftp][transfer]") {
+    SftpFixture f;
+    const fs::path r = f.remoteRoot.path(), l = f.local.path();
+    spit(r / "a.txt", "remote-a");
+    const int64_t before = nowMs();
+
+    SECTION("a finished transfer has both, in order") {
+        const Json p = f.waitDone(f.download("/a.txt", l));
+        REQUIRE(p["state"] == "done");
+        const int64_t started = p["startedAt"], finished = p["finishedAt"];
+        CHECK(started >= before);
+        CHECK(finished >= started);
+        CHECK(finished <= nowMs());
+    }
+
+    SECTION("a transfer cancelled while it ran (here: at a conflict question) has both") {
+        spit(l / "a.txt", "local-a");
+        const std::string tid = f.download("/a.txt", l);
+        f.waitConflict();
+        f.h.send("sftp:cancelTransfer", Json::array({tid}));
+        const Json p = f.waitDone(tid, 10s);
+        REQUIRE(p["state"] == "cancelled");
+        CHECK(p["startedAt"].get<int64_t>() >= before);
+        CHECK(p["finishedAt"].get<int64_t>() >= p["startedAt"].get<int64_t>());
     }
 }

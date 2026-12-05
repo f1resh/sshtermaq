@@ -4,7 +4,7 @@
  * dependencies (types + tiny constants only).
  */
 
-export type Protocol = 'ssh' | 'telnet' | 'rlogin' | 'raw' | 'serial' | 'local';
+export type Protocol = 'ssh' | 'telnet' | 'rlogin' | 'raw' | 'serial' | 'local' | 's3';
 export type TriState = 'auto' | 'on' | 'off';
 export type AddressFamily = 'auto' | 'ipv4' | 'ipv6';
 
@@ -76,6 +76,11 @@ export type AgentKind = 'auto' | 'pageant' | 'openssh';
 export interface SshAuthOptions {
   /** Private key file path: OpenSSH (any format ssh2 understands) or PuTTY .ppk (v2 / v3). */
   privateKeyPath: string;
+  /** A key from Credentials (VaultKey.id); '' = none. When set it wins over privateKeyPath. */
+  keyId: string;
+  /** A login from Credentials (VaultLogin.id); '' = none. When set it replaces the session's user name and sign-in
+   *  methods (agent, key, password). */
+  loginId: string;
   /** Try authenticating with an SSH agent (Pageant / Windows OpenSSH agent). */
   tryAgent: boolean;
   agent: AgentKind;
@@ -97,6 +102,9 @@ export interface SshOptions {
   ciphers: string[];
   hostKeyAlgorithms: string[];
   macs: string[];
+  /** Old SHA-1 RSA signatures (`ssh-rsa`) for servers older than OpenSSH 7.2: the host key and RSA key sign-in. SHA-2
+   *  is still used wherever the server offers it. */
+  allowSha1Rsa: boolean;
   auth: SshAuthOptions;
   x11: {
     enabled: boolean;
@@ -151,6 +159,44 @@ export interface LocalOptions {
   command: string;
   /** The folder it starts in; '' => the home folder (a leading '~' is the home folder too). */
   startDir: string;
+}
+
+/** How an S3 session signs in. */
+export type S3AuthMethod = 'keys' | 'env' | 'profile' | 'anonymous';
+
+export interface S3AuthOptions {
+  /** 'keys': an access key (the session's, or a login from Credentials); 'env': AWS_ACCESS_KEY_ID ...; 'profile':
+   *  ~/.aws; 'anonymous': public buckets, nothing signed. */
+  method: S3AuthMethod;
+  /** 'keys': the access key ID. Its secret is the session's saved password (or asked when connecting). */
+  accessKeyId: string;
+  /** 'keys': a login from Credentials (user name = access key ID, password = secret) instead; '' = none. */
+  loginId: string;
+  /** 'profile': the profile's name; '' = AWS_PROFILE, else "default". */
+  profile: string;
+}
+
+export type S3Preset = 'aws' | 'r2' | 'wasabi' | 'b2' | 'spaces' | 'minio' | 'custom';
+
+/** S3-compatible storage, opened in a file manager tab. */
+export interface S3Options {
+  preset: S3Preset;
+  /** 'https://host[:port]'; '' = AWS (or AWS_ENDPOINT_URL / the profile's endpoint_url). */
+  endpoint: string;
+  /** '' = the profile's or the environment's, else us-east-1 (AWS buckets report their own). */
+  region: string;
+  /** 'auto': path-style for custom endpoints, virtual-hosted for AWS. */
+  addressing: 'auto' | 'virtual' | 'path';
+  /** '' = the root lists the buckets. */
+  bucket: string;
+  /** A folder inside the bucket to start in. */
+  startPath: string;
+  auth: S3AuthOptions;
+  /** true: the system's proxy; false: the session's proxy (none or HTTP). */
+  systemProxy: boolean;
+  /** Multipart part size in MiB (8-64) and parts at once per file (1-16). */
+  partSizeMiB: number;
+  parallelParts: number;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -276,6 +322,7 @@ export interface SessionConfig {
   rlogin: RloginOptions;
   serial: SerialOptions;
   local: LocalOptions;
+  s3: S3Options;
   terminal: TerminalOptions;
   keyboard: KeyboardOptions;
   appearance: AppearanceOverrides;
@@ -374,6 +421,7 @@ export type CommandId =
   | 'app.importPutty'
   | 'app.fullscreen'
   | 'app.keygen'
+  | 'app.lockCredentials'
   | 'tab.new'
   | 'tab.newLocal'
   | 'tab.close'
@@ -466,6 +514,8 @@ export interface AppSettings {
     wordSeparators: string;
     warnOnMultilinePaste: boolean;
     confirmCloseConnected: boolean;
+    /** Ask before a clicked link (ssh://, sftp://, telnet://, ...) connects. */
+    confirmLinks: boolean;
     restoreTabs: boolean;
     /** With restoreTabs: tab and pane names come back too (otherwise restored tabs get automatic titles). */
     restoreNames: boolean;
@@ -474,6 +524,8 @@ export interface AppSettings {
     scrollOnKeystroke: boolean;
     /** What double-click on a sidebar session does. */
     sessionDoubleClick: 'tab' | 'split';
+    /** Look for a new version once a day (GitHub's latest release). Not in the Store build, which the Store updates. */
+    checkForUpdates: boolean;
   };
   keybindings: Partial<Record<CommandId, string>>;
   customSchemes: ColorScheme[];
@@ -581,7 +633,10 @@ export type PromptInput =
       prompts: { prompt: string; echo: boolean }[];
       allowSave: boolean;
     }
-  | { kind: 'passphrase'; title: string; keyPath: string; message?: string }
+  /** The master password of Credentials ("Unlock Credentials"). */
+  | { kind: 'unlock'; title: string; message?: string }
+  /** `allowSave`: offer "Remember for this key" (a key from Credentials). `keyPath`: the file, or the key's name. */
+  | { kind: 'passphrase'; title: string; keyPath: string; message?: string; allowSave?: boolean }
   | {
       kind: 'hostkey';
       host: string;
@@ -593,7 +648,25 @@ export type PromptInput =
       /** Fingerprints of the previously stored keys for this host (mismatch only). */
       previous: string[];
     }
-  | { kind: 'confirm'; title: string; message: string; buttons: string[]; danger?: boolean };
+  | { kind: 'confirm'; title: string; message: string; buttons: string[]; danger?: boolean }
+  /** A TLS certificate the system does not trust (S3 endpoints). Answer with choice 'accept-save' | 'accept-once' |
+   *  'reject'. */
+  | {
+      kind: 'certificate';
+      host: string;
+      port: number;
+      /** Lower-case hex SHA-256 of the certificate. */
+      sha256: string;
+      subject: string;
+      issuer: string;
+      validFrom: string;
+      validTo: string;
+      /** Why the system does not trust it. */
+      problem: string;
+      status: 'unknown' | 'mismatch';
+      /** SHA-256 of the certificates accepted before for this host (mismatch only). */
+      previous: string[];
+    };
 
 export type PromptRequest = PromptInput & { id: string; connId: string };
 
@@ -601,7 +674,7 @@ export interface PromptResponse {
   cancelled: boolean;
   /** Answers in prompt order (username, password, kbdint answers, passphrase). */
   values?: string[];
-  /** User ticked "remember" (password save). */
+  /** User ticked "remember" (save the password; remember a key's passphrase). */
   remember?: boolean;
   /** hostkey: 'accept-save' | 'accept-once' | 'reject'. confirm: the chosen button label. */
   choice?: string;
@@ -674,13 +747,25 @@ export interface SftpEntry {
   linkTargetIsDir?: boolean;
 }
 
-export type RemoteProtocol = 'sftp' | 'scp';
+export type RemoteProtocol = 'sftp' | 'scp' | 's3';
 
 export interface RemoteCapabilities {
   /** Interrupted transfers can continue where they stopped. */
   resume: boolean;
   /** Times are precise to the second (SCP over plain `ls` may only know minutes). */
   preciseTimes: boolean;
+  /** An upload can append to a shorter copy on the server (not S3). */
+  resumeUploads?: boolean;
+  /** A file is replaced only when its upload completes (S3). */
+  atomicWrites?: boolean;
+  /** Permissions can be changed (SFTP, SCP; not S3). Missing = true. */
+  chmod?: boolean;
+  /** Symbolic links exist (SFTP, SCP; not S3). Missing = true. */
+  symlinks?: boolean;
+  /** "Copy link…": time-limited links to files (S3). */
+  presign?: boolean;
+  /** "/" lists buckets, which cannot be created, renamed or deleted here (S3 without a bucket in the session). */
+  rootIsBuckets?: boolean;
 }
 
 export interface SftpOpenOptions {
@@ -719,11 +804,17 @@ export interface TransferProgress {
   currentFile?: string;
   /** Files left alone because of the conflict policy. */
   skipped?: number;
+  /** Folder transfers: links to folders that were not followed (they lead back into the tree, or nowhere). */
+  skippedLinks?: number;
   /** What started the transfer. */
   origin?: 'transfer' | 'edit' | 'sync' | 'drag' | 'open';
   /** Folder transfers: the folder tree is still being listed (filesTotal / total: found so far, currentFile: the folder
    *  being listed); copying starts after it. */
   listing?: boolean;
+  /** Unix ms when the transfer first left the queue (absent / 0: never ran), and when it ended (done, error or
+   *  cancelled). Set by the transfer engine. */
+  startedAt?: number;
+  finishedAt?: number;
 }
 
 /** What happens when the target of a transfer already exists. */
@@ -911,6 +1002,88 @@ export interface KeyInfo {
 /* App                                                                       */
 /* ------------------------------------------------------------------------ */
 
+/**
+ * A key in Credentials (vault:list): the public part only. 'file': a link to a key file (only the path is stored);
+ * 'stored': the key's text lives encrypted on the host and never comes back to the UI.
+ */
+/** The master password of Credentials: none set, set and locked (after each start), or unlocked. */
+export type VaultStatus = 'none' | 'locked' | 'unlocked';
+
+/** What vault:exportFile wrote. `skipped`: stored keys left out (their text cannot be read on this computer). */
+export interface VaultExportResult {
+  path: string;
+  keys: number;
+  logins: number;
+  secrets: number;
+  skipped: string[];
+}
+
+/** What vault:importFile added. `renamed`: "key work → work (2)" for names that were taken. */
+export interface VaultImportResult {
+  path: string;
+  keysAdded: number;
+  keysSkipped: number;
+  loginsAdded: number;
+  loginsSkipped: number;
+  secrets: number;
+  renamed: string[];
+}
+
+export interface VaultKey {
+  id: string;
+  name: string;
+  kind: 'file' | 'stored';
+  /** kind 'file'. */
+  path: string;
+  format: 'openssh' | 'pem' | 'ppk2' | 'ppk3' | 'unknown';
+  keyType: string;
+  fingerprint: string;
+  publicKeyOpenSsh: string;
+  comment: string;
+  /** Passphrase protected. */
+  encrypted: boolean;
+  createdAt: number;
+  updatedAt: number;
+  /** kind 'file': the file is not there now. */
+  missing?: boolean;
+  /** Its passphrase is remembered (chosen at the passphrase prompt; encrypted on the host, never sent to the UI). */
+  passphraseRemembered?: boolean;
+}
+
+/** How a login signs in with a password: stored (encrypted), asked at every connection, or not at all. */
+export type LoginPassword = 'stored' | 'ask' | 'none';
+
+/** A login in Credentials (vault:listLogins): a user name and how to sign in. A stored password never comes to the UI. */
+export interface VaultLogin {
+  id: string;
+  name: string;
+  username: string;
+  password: LoginPassword;
+  /** A key from Credentials (VaultKey.id); '' = none. */
+  keyId: string;
+  /** Try an SSH agent (Pageant / OpenSSH agent): also how hardware keys work. */
+  useAgent: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** A font family installed on this computer (app:listFonts). */
+export interface InstalledFont {
+  /** The family name as CSS font-family takes it. */
+  family: string;
+  /** Fixed-pitch: every character has the same width. */
+  monospace: boolean;
+}
+
+/** app:takeReloadInfo: set when this page replaced one that was reloaded (its renderer process died, or a reload). */
+export interface PageReloadInfo {
+  reloaded: boolean;
+  /** The old page's connections, closed by the host when this page started loading. */
+  closedConnections: number;
+  /** The old page's last workspace (a WorkspaceSnapshot), when it sent one. */
+  workspace?: unknown;
+}
+
 export interface AppInfo {
   name: string;
   /** x.y.z, set in CMakeLists.txt. */
@@ -927,6 +1100,25 @@ export interface AppInfo {
   platform: string;
   userDataDir: string;
   portable: boolean;
+  /** How this copy was installed: the Store updates its package; Homebrew has its own upgrade command. */
+  installChannel: InstallChannel;
+  /** Version checks are possible (not a Store package, no --no-update-check). */
+  updateChecks: boolean;
+}
+
+export type InstallChannel = 'store' | 'homebrew' | 'other';
+
+/** update:check: the latest published release on GitHub. */
+export interface UpdateCheckResult {
+  ok: boolean;
+  /** When !ok: why (no answer, the server's status, an unusable answer). */
+  error?: string;
+  /** The running version. */
+  current: string;
+  /** "1.3.0" and its release page (always https://github.com/f1resh/sshtermaq/releases/tag/...). */
+  latest?: { version: string; url: string };
+  /** latest is newer than the running version. */
+  newer: boolean;
 }
 
 /** Request (from CLI args or a second app instance) to open a connection. */
@@ -939,6 +1131,8 @@ export interface OpenRequest {
   view?: SessionView;
   /** Remote folder from an sftp:// / scp:// URL. */
   remotePath?: string;
+  /** Opened by a link (scheme://...): asked about first (settings.behavior.confirmLinks). */
+  fromLink?: boolean;
 }
 
 /** A shell installed on this computer (shells:list). */

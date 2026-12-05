@@ -1,7 +1,9 @@
 #include "app/Cli.h"
 
+#include "core/HostName.h"
 #include "core/Strings.h"
 #include "core/Uuid.h"
+#include "s3/Credentials.h"
 #include "platform/sys/Fs.h"
 #include "store/Store.h"
 
@@ -78,6 +80,8 @@ struct HostSpec {
     std::optional<Protocol> protocol;  // from a URL scheme
     std::optional<FileProtocol> fileProtocol;  // sftp:// / scp:// open the file manager
     std::string remotePath;                    // path part of sftp:// / scp:// URLs
+    bool link = false;                         // given as a URL (scheme://...)
+    bool droppedPassword = false;              // a link's "user:password@": the password part was dropped
 };
 
 /** "%20" -> " " (invalid escapes are kept as they are). */
@@ -113,18 +117,27 @@ HostSpec parseHostSpec(std::string spec) {
             out.fileProtocol = s == "sftp" ? FileProtocol::Sftp : FileProtocol::Scp;
         } else
             throw std::invalid_argument("unsupported URL scheme \"" + s + "\"");
+        out.link = true;
         spec = spec.substr(scheme + 3);
         auto slash = spec.find('/');
         if (slash != std::string::npos) {
             if (out.fileProtocol) out.remotePath = percentDecode(spec.substr(slash));
             spec.resize(slash);
         }
-        if (out.fileProtocol) out.user = percentDecode(out.user);
     }
     auto at = spec.rfind('@');
     if (at != std::string::npos) {
         out.user = spec.substr(0, at);
         spec = spec.substr(at + 1);
+        if (out.link) {
+            // A link's user part is percent-encoded ("john%40corp" is "john@corp"), as OpenSSH's and PuTTY's ssh://
+            // handling expects; "user:password" is not a user name, and passwords in links are not supported.
+            if (auto colon = out.user.find(':'); colon != std::string::npos) {
+                out.user.resize(colon);
+                out.droppedPassword = true;
+            }
+            out.user = percentDecode(out.user);
+        }
     }
     if (!spec.empty() && spec.front() == '[') {
         auto close = spec.find(']');
@@ -145,6 +158,7 @@ HostSpec parseHostSpec(std::string spec) {
     }
     out.host = trim(out.host);
     if (out.host.empty()) throw std::invalid_argument("empty host name");
+    if (!isValidHostName(out.host)) throw std::invalid_argument("not a valid host name or IP address");
     return out;
 }
 
@@ -196,6 +210,8 @@ HostOptions parseHostOptions(const std::vector<std::string>& args) {
             out.devtools = true;
         } else if (a == "--version" || a == "-V") {
             out.version = true;
+        } else if (a == "--no-update-check") {
+            out.noUpdateCheck = true;
         } else if (a.rfind("--dev-url", 0) == 0 && (a == "--dev-url" || a[9] == '=')) {
             if (valueOf("--dev-url", value)) {
                 std::string lower = toLower(value);
@@ -304,6 +320,7 @@ CliResult parseCommandLine(const std::vector<std::string>& args, const CliContex
     // Pass 1: -load / @session establish the base configuration (explicit options are applied on top later).
     std::optional<SessionConfig> loaded;
     bool loadRequested = false;
+    bool link = false;  // a scheme://... argument: what a clicked link starts the app with
     auto load = [&](const std::string& name) {
         loadRequested = true;
         loaded.reset();
@@ -325,6 +342,8 @@ CliResult parseCommandLine(const std::vector<std::string>& args, const CliContex
             load(args[++i]);
         } else if (takesValue(a)) {
             ++i;
+        } else if (!startsWith(a, "-") && a.find("://") != std::string::npos) {
+            link = true;
         }
     }
 
@@ -337,6 +356,13 @@ CliResult parseCommandLine(const std::vector<std::string>& args, const CliContex
         s.name.clear();
         s.folder.clear();
         s.createdAt = s.updatedAt = s.lastUsedAt = 0;
+        if (link) {
+            // A clicked link may come from anyone: it does not get Default Settings' forwarding or tunnels (-A, -X,
+            // -L / -R / -D on the same command line still add them).
+            s.ssh.auth.agentForwarding = false;
+            s.ssh.x11.enabled = false;
+            s.ssh.tunnels.clear();
+        }
     }
     const Protocol baseProtocol = s.protocol;
 
@@ -347,6 +373,7 @@ CliResult parseCommandLine(const std::vector<std::string>& args, const CliContex
     std::string password;
     bool verbose = false;
     bool fileView = false;   // sftp:// / scp:// URL
+    bool s3Url = false;      // s3://bucket/folder
     bool localRequested = false;  // -local
     std::string localCommand;
     std::string remotePath;  // its path part
@@ -479,10 +506,33 @@ CliResult parseCommandLine(const std::vector<std::string>& args, const CliContex
             if (finalProtocol == Protocol::Serial) {
                 s.serial.line = normalizeSerialLine(*positional);
                 if (s.serial.line.empty()) throw std::invalid_argument("empty serial line");
+            } else if (iequals(std::string_view(*positional).substr(0, 5), "s3://")) {
+                // s3://bucket[/folder]: AWS, signed in with the environment's keys when set, else the default profile.
+                const std::string rest = positional->substr(5);
+                const size_t slash = rest.find('/');
+                const std::string bucket = percentDecode(rest.substr(0, slash));
+                bool okName = !bucket.empty() && bucket.size() <= 255;
+                for (char c : bucket)
+                    if (!std::isalnum(static_cast<unsigned char>(c)) && c != '.' && c != '-' && c != '_') okName = false;
+                if (!okName) throw std::invalid_argument("not a valid bucket name");
+                const SessionConfig base = s;
+                s.protocol = Protocol::S3;
+                s.host.clear();
+                s.port = 0;
+                s.openAs = "files";
+                s.s3 = S3Options{};
+                s.s3.bucket = bucket;
+                if (slash != std::string::npos) s.s3.startPath = trim(percentDecode(rest.substr(slash + 1)));
+                s.s3.auth.method = s3::credentialsFromEnvironment() ? "env" : "profile";
+                s.proxy = base.proxy;
+                protocol = Protocol::S3;
+                s3Url = true;
             } else {
                 HostSpec h = parseHostSpec(*positional);
                 s.host = h.host;
-                if (!h.user.empty()) s.username = percentDecode(h.user);
+                if (!h.user.empty()) s.username = h.user;
+                if (h.droppedPassword)
+                    res.warnings.push_back("the password in the link was ignored (passwords in links are not supported)");
                 if (h.port && !explicitPort) explicitPort = h.port;
                 if (h.protocol && !protocol) protocol = h.protocol;
                 if (h.fileProtocol) {
@@ -518,8 +568,12 @@ CliResult parseCommandLine(const std::vector<std::string>& args, const CliContex
         s.host.clear();
         s.port = 0;
     }
+    if (s.protocol == Protocol::S3 && !s3Url && !loaded) {
+        res.errors.push_back("an S3 session is opened with s3://bucket/folder or a saved session");
+    }
     const bool hasTarget = s.protocol == Protocol::Local    ? localRequested
                            : s.protocol == Protocol::Serial ? !s.serial.line.empty()
+                           : s.protocol == Protocol::S3     ? s3Url || loaded.has_value()
                                                             : !s.host.empty();
     if ((positional || loaded || localRequested) && hasTarget) {
         OpenRequest req;
@@ -529,7 +583,9 @@ CliResult parseCommandLine(const std::vector<std::string>& args, const CliContex
             req.view = "files";
             req.remotePath = remotePath;
         }
+        if (req.session.protocol == Protocol::S3) req.view = "files";
         if (req.session.protocol == Protocol::Ssh) req.password = password;
+        req.fromLink = link && !loaded;
         res.request = std::move(req);
     } else if (loadRequested && loaded && !hasTarget) {
         res.warnings.push_back("saved session has no host name");

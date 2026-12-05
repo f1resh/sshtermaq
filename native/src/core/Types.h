@@ -16,13 +16,14 @@ namespace st {
 /* Enums                                                                     */
 /* ------------------------------------------------------------------------ */
 
-enum class Protocol { Ssh, Telnet, Rlogin, Raw, Serial, Local };
+enum class Protocol { Ssh, Telnet, Rlogin, Raw, Serial, Local, S3 };
 NLOHMANN_JSON_SERIALIZE_ENUM(Protocol, {{Protocol::Ssh, "ssh"},
                                         {Protocol::Telnet, "telnet"},
                                         {Protocol::Rlogin, "rlogin"},
                                         {Protocol::Raw, "raw"},
                                         {Protocol::Serial, "serial"},
-                                        {Protocol::Local, "local"}})
+                                        {Protocol::Local, "local"},
+                                        {Protocol::S3, "s3"}})
 
 enum class TriState { Auto, On, Off };
 NLOHMANN_JSON_SERIALIZE_ENUM(TriState, {{TriState::Auto, "auto"}, {TriState::On, "on"}, {TriState::Off, "off"}})
@@ -151,6 +152,11 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ProxyConfig, type, host, port, u
 
 struct SshAuthOptions {
     std::string privateKeyPath;
+    /** A key from Credentials (VaultKey::id); "" = none. When set it wins over privateKeyPath. */
+    std::string keyId;
+    /** A login from Credentials (VaultLogin::id); "" = none. When set it replaces the session's user name and sign-in
+     *  methods (agent, key, password). */
+    std::string loginId;
     bool tryAgent = true;
     AgentKind agent = AgentKind::Auto;
     bool agentForwarding = false;
@@ -158,7 +164,7 @@ struct SshAuthOptions {
     bool password = true;
     bool showBanner = true;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SshAuthOptions, privateKeyPath, tryAgent, agent, agentForwarding,
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SshAuthOptions, privateKeyPath, keyId, loginId, tryAgent, agent, agentForwarding,
                                                 keyboardInteractive, password, showBanner)
 
 struct X11Options {
@@ -177,6 +183,9 @@ struct SshOptions {
     std::vector<std::string> ciphers;
     std::vector<std::string> hostKeyAlgorithms;
     std::vector<std::string> macs;
+    /** Old SHA-1 RSA signatures (`ssh-rsa`), for servers older than OpenSSH 7.2: the host key and RSA key sign-in.
+     *  SHA-2 is still used wherever the server offers it. */
+    bool allowSha1Rsa = false;
     SshAuthOptions auth;
     X11Options x11;
     std::vector<PortForward> tunnels;
@@ -187,7 +196,7 @@ struct SshOptions {
     std::string localStartPath;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SshOptions, remoteCommand, noShell, allocatePty, compression, kex, ciphers,
-                                                hostKeyAlgorithms, macs, auth, x11, tunnels, localPortsAcceptAll,
+                                                hostKeyAlgorithms, macs, allowSha1Rsa, auth, x11, tunnels, localPortsAcceptAll,
                                                 remotePortsAcceptAll, sftpStartPath, fileProtocol, localStartPath)
 
 struct TelnetOptions {
@@ -221,6 +230,44 @@ struct LocalOptions {
     std::string startDir;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LocalOptions, command, startDir)
+
+/** How an S3 session signs in (native/src/s3/Credentials.h). */
+struct S3AuthOptions {
+    /** 'keys' (an access key: the session's, or a login from Credentials) | 'env' (AWS_ACCESS_KEY_ID, ...) |
+     *  'profile' (~/.aws) | 'anonymous' (public buckets). */
+    std::string method = "keys";
+    /** 'keys': the access key ID; its secret is the session's saved password (Credentials::passwordKey) or asked. */
+    std::string accessKeyId;
+    /** 'keys': a login from Credentials (user name = access key ID, password = secret) instead; "" = none. */
+    std::string loginId;
+    /** 'profile': the profile name; "" = AWS_PROFILE, else "default". */
+    std::string profile;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(S3AuthOptions, method, accessKeyId, loginId, profile)
+
+/** S3-compatible storage, opened in a file manager tab (no terminal). */
+struct S3Options {
+    /** Which service the editor's presets filled in: 'aws' | 'r2' | 'wasabi' | 'b2' | 'spaces' | 'minio' | 'custom'. */
+    std::string preset = "aws";
+    /** "https://host[:port]"; "" = AWS (or AWS_ENDPOINT_URL[_S3] / the profile's endpoint_url). */
+    std::string endpoint;
+    /** "" = the profile's or the environment's region, else us-east-1; AWS buckets report their own. */
+    std::string region;
+    /** 'auto' (path-style for custom endpoints, virtual-hosted for AWS) | 'virtual' | 'path'. */
+    std::string addressing = "auto";
+    /** "" = the root lists the buckets. */
+    std::string bucket;
+    /** A folder inside the bucket to start in ("photos/2026"); "" = the bucket's top. */
+    std::string startPath;
+    S3AuthOptions auth;
+    /** true: the system's proxy settings; false: the session's proxy (none or HTTP). */
+    bool systemProxy = true;
+    /** Multipart: part size in MiB (8 .. 64) and parts sent or fetched at once per file (1 .. 16). */
+    int partSizeMiB = 16;
+    int parallelParts = 4;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(S3Options, preset, endpoint, region, addressing, bucket, startPath, auth,
+                                                systemProxy, partSizeMiB, parallelParts)
 
 struct TerminalOptions {
     bool autoWrap = true;
@@ -316,6 +363,7 @@ struct SessionConfig {
     RloginOptions rlogin;
     SerialOptions serial;
     LocalOptions local;
+    S3Options s3;
     TerminalOptions terminal;
     KeyboardOptions keyboard;
     /** AppearanceOverrides — UI-owned, passed through untouched (may contain customScheme, fontFamily, ...). */
@@ -325,7 +373,7 @@ struct SessionConfig {
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SessionConfig, id, name, folder, color, notes, protocol, host, port, username,
                                                 openAs, createdAt, updatedAt, lastUsedAt, connection, proxy, ssh, telnet, rlogin, serial,
-                                                local, terminal, keyboard, appearance, translation, logging)
+                                                local, s3, terminal, keyboard, appearance, translation, logging)
 
 /** Default port for a protocol (ssh 22, telnet 23, rlogin 513, raw/serial 0). */
 int defaultPort(Protocol p);
@@ -414,11 +462,26 @@ struct KbdPrompt {
 };
 PromptInput kbdint(const std::string& title, const std::string& name, const std::string& instructions,
                    const std::vector<KbdPrompt>& items, bool allowSave);
-PromptInput passphrase(const std::string& title, const std::string& keyPath, const std::string& message = {});
+/** The master password of Credentials (kind "unlock"). */
+PromptInput unlock(const std::string& title, const std::string& message = {});
+/** `allowSave`: offer "Remember for this key" (a key from Credentials). */
+PromptInput passphrase(const std::string& title, const std::string& keyPath, const std::string& message = {},
+                       bool allowSave = false);
 PromptInput hostkey(const std::string& host, int port, const std::string& keyType, const std::string& fingerprint,
                     const std::string& fingerprintMd5, bool mismatch, const std::vector<std::string>& previous);
 PromptInput confirm(const std::string& title, const std::string& message, const std::vector<std::string>& buttons,
                     bool danger = false);
+/** A TLS certificate the system does not trust (S3 endpoints): choices "accept-save", "accept-once", "reject". */
+struct CertificateInfo {
+    std::string sha256;  // lower-case hex
+    std::string subject;
+    std::string issuer;
+    std::string validFrom;
+    std::string validTo;
+    std::string problem;
+};
+PromptInput certificate(const std::string& host, int port, const CertificateInfo& cert, bool mismatch,
+                        const std::vector<std::string>& previous);
 }  // namespace prompts
 
 /* ------------------------------------------------------------------------ */
@@ -484,10 +547,25 @@ struct SftpEntry {
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SftpEntry, name, path, type, size, mtime, mode, permissions, uid, gid, linkTargetIsDir)
 
 struct RemoteCapabilities {
+    /** Downloads continue a partial file; uploads continue a shorter file on the server (see resumeUploads). */
     bool resume = true;
     bool preciseTimes = true;
+    /** An upload can append to a shorter copy on the server (SFTP; not S3, whose objects are written whole: an
+     *  interrupted S3 upload continues through its multipart upload instead, without asking). */
+    bool resumeUploads = true;
+    /** A file is replaced only when its upload completes (S3): a cancelled upload leaves the old copy alone. */
+    bool atomicWrites = false;
+    /** Permissions can be set (SFTP, SCP; not S3). */
+    bool chmod = true;
+    /** Symbolic links exist (SFTP, SCP; not S3). */
+    bool symlinks = true;
+    /** "Copy link…": time-limited links to files (S3). */
+    bool presign = false;
+    /** The root ("/") lists buckets, which cannot be created, renamed or deleted here (S3 without a bucket). */
+    bool rootIsBuckets = false;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(RemoteCapabilities, resume, preciseTimes)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(RemoteCapabilities, resume, preciseTimes, resumeUploads, atomicWrites, chmod,
+                                                symlinks, presign, rootIsBuckets)
 
 struct SftpOpenOptions {
     FileProtocol fileProtocol = FileProtocol::Auto;
@@ -511,14 +589,21 @@ struct TransferProgress {
     int filesTotal = 0;
     std::string currentFile;
     int skipped = 0;
+    /** Folder transfers: links to folders that were not followed (they point back into the tree, or nowhere). */
+    int skippedLinks = 0;
     std::string origin = "transfer";  // 'transfer' | 'edit' | 'sync' | 'drag' | 'open'
     /** Folder transfers: the folder tree is still being listed (filesTotal / total: found so far, currentFile: the
      *  folder being listed); copying starts after it. */
     bool listing = false;
+    /** Unix ms: when the transfer first left the queue (0 = never ran), and when it ended (done, error or
+     *  cancelled; 0 = not yet). Set by the transfer engine. */
+    int64_t startedAt = 0;
+    int64_t finishedAt = 0;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(TransferProgress, transferId, sftpId, direction, name, localPath, remotePath,
                                                 transferred, total, state, error, move, filesDone, filesTotal, currentFile,
-                                                skipped, origin, listing)
+                                                skippedLinks,
+                                                skipped, origin, listing, startedAt, finishedAt)
 
 struct TransferOptions {
     std::string conflict = "ask";  // 'ask' | 'overwrite' | 'newer' | 'skip' | 'resume' | 'rename'
@@ -690,6 +775,50 @@ struct KeyInfo {
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(KeyInfo, path, format, keyType, comment, encrypted, fingerprint, publicKeyOpenSsh)
 
+/**
+ * A key in Credentials (store/Vault.h): the public part only. A "file" key is a link to a key file (only the path is
+ * stored); a "stored" key's text lives encrypted in credentials.json under "vault:key:<id>" (never in this struct).
+ */
+struct VaultKey {
+    std::string id;
+    std::string name;
+    std::string kind = "stored";  // 'file' | 'stored'
+    std::string path;             // kind 'file'
+    std::string format = "unknown";
+    std::string keyType;
+    std::string fingerprint;
+    std::string publicKeyOpenSsh;
+    std::string comment;
+    bool encrypted = false;
+    int64_t createdAt = 0;
+    int64_t updatedAt = 0;
+    /** Its passphrase is remembered (encrypted in credentials.json as "vault:key:<id>:passphrase"). Filled by
+     *  Vault::list / get from credentials.json, never saved in vault.json. */
+    bool passphraseRemembered = false;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(VaultKey, id, name, kind, path, format, keyType, fingerprint,
+                                                publicKeyOpenSsh, comment, encrypted, createdAt, updatedAt,
+                                                passphraseRemembered)
+
+/**
+ * A login in Credentials (store/Vault.h): a user name and how to sign in. A stored password lives encrypted in
+ * credentials.json under "vault:login:<id>:password" (never in this struct).
+ */
+struct VaultLogin {
+    std::string id;
+    std::string name;
+    std::string username;
+    /** 'stored' (saved, encrypted) | 'ask' (asked at every connection) | 'none' (no password sign-in). */
+    std::string password = "ask";
+    /** A key from Credentials (VaultKey::id); "" = none. */
+    std::string keyId;
+    /** Try an SSH agent (Pageant / OpenSSH agent): also how hardware keys work. */
+    bool useAgent = false;
+    int64_t createdAt = 0;
+    int64_t updatedAt = 0;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(VaultLogin, id, name, username, password, keyId, useAgent, createdAt, updatedAt)
+
 /* ------------------------------------------------------------------------ */
 /* App                                                                       */
 /* ------------------------------------------------------------------------ */
@@ -700,6 +829,7 @@ struct OpenRequest {
     std::string password;        // '' => none
     std::string view;            // '' (session default) | 'terminal' | 'files'
     std::string remotePath;      // '' => none
+    bool fromLink = false;       // opened by a link (ssh://, sftp://, ...): the page asks before connecting
 };
 Json toJson(const OpenRequest& r);
 

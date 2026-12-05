@@ -178,9 +178,13 @@ export async function openMacApp({ exe, dataDir, extra, socketPath, onExit }) {
   return {
     page,
     bridge,
+    /** Ends the app and waits until it has exited (a restart may start the next one on the same data folder). */
     async close() {
       page.conn.end();
-      if (!exited) child.kill();
+      if (exited) return;
+      const gone = new Promise((r) => child.once('exit', r));
+      child.kill();
+      await Promise.race([gone, sleep(10000)]);
     }
   };
 }

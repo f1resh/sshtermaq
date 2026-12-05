@@ -2,6 +2,7 @@
 
 #include "app/BuildInfo.h"
 #include "app/HostController.h"
+#include "app/UpdateCheck.h"
 #include "bridge/Bridge.h"
 #include "core/Crypto.h"
 #include "core/Log.h"
@@ -13,6 +14,7 @@
 #include "platform/ui/Fonts.h"
 #include "platform/ui/HostWindow.h"
 #include "platform/ui/Shell.h"
+#include "s3/AwsConfig.h"
 #include "store/Store.h"
 #include "transport/LocalTransport.h"
 #include "transport/SerialTransport.h"
@@ -153,6 +155,7 @@ void registerCoreHandlers(const CoreHandlerContext& c) {
     ui::HostWindow& win = host.window();
     const AppPaths paths = c.paths;
     OpenRequestQueue& open = c.openRequests;
+    const bool updateChecks = c.updateChecks && std::string(sys::installChannel()) != "store";
 
     /* ---- sessions ---- */
     b.handleSync("sessions:list", [&store](const Json&) { return store.listSessionsJson(); });
@@ -217,6 +220,11 @@ void registerCoreHandlers(const CoreHandlerContext& c) {
 
     /* ---- serial ---- */
     b.handleAsync("serial:listPorts", [](const Json&) { return Json(listSerialPorts()); });
+    b.handleAsync("s3:profiles", [](const Json&) {
+        const s3::AwsConfigFiles f = s3::loadAwsConfig();
+        return Json{{"profiles", f.profileNames()},
+                    {"files", Json::array({sys::fromPath(f.configPath), sys::fromPath(f.credentialsPath)})}};
+    });
 
     /* ---- local terminals ---- */
     b.handleAsync("shells:list", [](const Json&) { return Json(listLocalShells()); });
@@ -251,7 +259,7 @@ void registerCoreHandlers(const CoreHandlerContext& c) {
     });
 
     /* ---- app ---- */
-    b.handleSync("app:info", [&win, paths](const Json&) {
+    b.handleSync("app:info", [&win, paths, updateChecks](const Json&) {
         const BuildInfo& build = buildInfo();
         return Json{{"name", "SSHTermaq"},
                     {"version", build.version},
@@ -263,7 +271,19 @@ void registerCoreHandlers(const CoreHandlerContext& c) {
                     {"node", ""},
                     {"platform", sys::osName()},
                     {"userDataDir", sys::fromPath(paths.dataDir)},
-                    {"portable", paths.portable}};
+                    {"portable", paths.portable},
+                    {"installChannel", sys::installChannel()},
+                    {"updateChecks", updateChecks}};
+    });
+    // The version check (app/UpdateCheck.h). The UI decides when (once a day, "Check now"); never in a Store package
+    // (the Store updates it) or with --no-update-check.
+    b.handleAsync("update:check", [updateChecks](const Json&) {
+        if (!updateChecks) throw std::runtime_error("Version checks are off in this copy");
+        const update::CheckResult r = update::checkLatestRelease(buildInfo().version);
+        Json out{{"ok", r.ok}, {"newer", r.newer}, {"current", buildInfo().version}};
+        if (!r.ok) out["error"] = r.error;
+        if (r.latest) out["latest"] = Json{{"version", r.latest->version}, {"url", r.latest->url}};
+        return out;
     });
     b.handleSync("app:openExternal", [](const Json& a) {
         const std::string url = argStr(a, 0);
@@ -304,7 +324,11 @@ void registerCoreHandlers(const CoreHandlerContext& c) {
     b.handleSync("app:readClipboard", [&win](const Json&) { return Json(ui::clipboard::readText(win.nativeHandle())); });
     b.on("app:writeClipboard", [&win](const Json& a) { ui::clipboard::writeText(win.nativeHandle(), argStr(a, 0)); });
     b.on("app:beep", [](const Json&) { ui::shell::beep(); });
-    b.handleAsync("app:listFonts", [](const Json&) { return Json(ui::fonts::installedFamilies()); });
+    b.handleAsync("app:listFonts", [](const Json&) {
+        Json list = Json::array();
+        for (const auto& f : ui::fonts::installedFamilies()) list.push_back({{"family", f.name}, {"monospace", f.monospace}});
+        return list;
+    });
     b.handleAsync("app:readFileDataUrl", [](const Json& a) -> Json {
         fs::path p = sys::toPath(argStr(a, 0));
         std::error_code ec;
@@ -351,6 +375,7 @@ void registerCoreHandlers(const CoreHandlerContext& c) {
     store.onSessionsChanged = [&b] { b.emit("sessions:onChanged", Json::array()); };
     store.onSettingsChanged = [&b](const Json& s) { b.emit("settings:onChanged", Json::array({s})); };
     store.knownHosts().onChanged = [&b] { b.emit("knownHosts:onChanged", Json::array()); };
+    store.vault().onChanged = [&b] { b.emit("vault:onChanged", Json::array()); };
 }
 
 }  // namespace st

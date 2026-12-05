@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Brush,
+  KeySquare,
   Database,
   FileUp,
   FolderOpen,
@@ -28,6 +29,8 @@ import { Button, Checkbox, Modal, NumberInput, Select, TextArea, TextInput, cx, 
 import { useSettings } from '@/store/data';
 import { useShells } from '@/store/shells';
 import { useUi } from '@/store/ui';
+import { canvasDrawsFont } from '@/terminal/canvasFont';
+import { useOffer } from '@/store/updates';
 import { APP_THEMES } from '@/theme/appThemes';
 import { BUILTIN_SCHEMES } from '@/theme/schemes';
 import { BACKDROPS_ENABLED, useSystemDark } from '@/theme/ThemeController';
@@ -38,18 +41,20 @@ import type { AppSettings, ColorScheme, CommandId, DeepPartial, KnownHost } from
 import { AboutContent } from '../about/AboutContent';
 import { ColorSwatches, FormField, NavList, SegmentedControl, Section, SettingRow, Slider, ToggleRow, type NavItem } from '../common/controls';
 import { FontPicker } from '../common/FontPicker';
+import { CredentialsPage } from '../credentials/CredentialsPage';
 import { errorMessage } from '../common/hooks';
 import { SchemeCard } from '../common/SchemeCard';
 import { ANSI_KEYS, TerminalSample } from '../common/SchemePreview';
 import './settings.css';
 
-type SectionId = 'appearance' | 'terminal' | 'behavior' | 'files' | 'keys' | 'schemes' | 'hosts' | 'defaults' | 'data' | 'about';
+type SectionId = 'appearance' | 'terminal' | 'behavior' | 'files' | 'credentials' | 'keys' | 'schemes' | 'hosts' | 'defaults' | 'data' | 'about';
 
 const NAV: NavItem[] = [
   { id: 'appearance', label: 'Appearance', icon: <Brush size={15} /> },
   { id: 'terminal', label: 'Terminal', icon: <SquareTerminal size={15} /> },
   { id: 'behavior', label: 'Behavior', icon: <MousePointerClick size={15} /> },
   { id: 'files', label: 'File manager', icon: <FolderOpen size={15} /> },
+  { id: 'credentials', label: 'Credentials', icon: <KeySquare size={15} /> },
   { id: 'keys', label: 'Keybindings', icon: <Keyboard size={15} /> },
   { id: 'schemes', label: 'Color schemes', icon: <Palette size={15} /> },
   { id: 'hosts', label: 'Known hosts', icon: <ShieldCheck size={15} /> },
@@ -65,24 +70,27 @@ function useSettingsState(): [AppSettings, (patch: DeepPartial<AppSettings>) => 
 }
 
 export function SettingsDialog({ initialSection, onClose }: { initialSection?: string; onClose: () => void }) {
+  const update = useOffer();
+  const nav = update ? NAV.map((n) => (n.id === 'about' ? { ...n, badge: <span className="update-dot" aria-label="A new version is available" /> } : n)) : NAV;
   const [section, setSection] = useState<SectionId>(() => (NAV.some((n) => n.id === initialSection) ? (initialSection as SectionId) : 'appearance'));
   const content: Record<SectionId, ReactNode> = {
     appearance: <AppearancePage />,
     terminal: <TerminalPage />,
     behavior: <BehaviorPage />,
     files: <FilesPage />,
+    credentials: <CredentialsPage />,
     keys: <KeybindingsPage />,
     schemes: <SchemesPage />,
     hosts: <KnownHostsPage />,
     defaults: <DefaultsPage onClose={onClose} />,
     data: <DataPage />,
-    about: <AboutContent />
+    about: <AboutContent updates />
   };
   return (
     <Modal open title="Settings" onClose={onClose} width={980} height={700} bodyClassName="dlg-body--flush">
       <div className="dlg-split">
         <div className="dlg-split__nav">
-          <NavList items={NAV} active={section} onSelect={(id) => setSection(id as SectionId)} ariaLabel="Settings sections" />
+          <NavList items={nav} active={section} onSelect={(id) => setSection(id as SectionId)} ariaLabel="Settings sections" />
         </div>
         <div className="dlg-split__content settings-content">{content[section]}</div>
       </div>
@@ -259,7 +267,14 @@ function TerminalPage() {
         <SettingRow label="Padding">
           <Slider value={t.padding} min={0} max={24} onChange={(padding) => update({ terminal: { padding } })} format={(v) => `${v}px`} />
         </SettingRow>
-        <SettingRow label="Renderer" description="GPU rendering is faster; DOM rendering is the compatible fallback.">
+        <SettingRow
+          label="Renderer"
+          description={
+            t.renderer === 'webgl' && !canvasDrawsFont(t.fontFamily)
+              ? 'GPU rendering on macOS can’t use fonts you installed yourself, only those that come with the system, so terminals with this font use DOM rendering.'
+              : 'GPU rendering uses less CPU; DOM rendering is the compatible fallback.'
+          }
+        >
           <SegmentedControl value={t.renderer} onChange={(renderer) => update({ terminal: { renderer } })} size="sm" options={[{ value: 'webgl', label: 'GPU (WebGL)' }, { value: 'dom', label: 'DOM' }]} />
         </SettingRow>
       </Section>
@@ -295,6 +310,12 @@ function BehaviorPage() {
           <SegmentedControl value={b.sessionDoubleClick} onChange={(sessionDoubleClick) => update({ behavior: { sessionDoubleClick } })} size="sm" options={[{ value: 'tab', label: 'Opens a tab' }, { value: 'split', label: 'Splits the pane' }]} />
         </SettingRow>
         <ToggleRow label="Confirm before closing connected sessions" checked={b.confirmCloseConnected} onChange={(confirmCloseConnected) => update({ behavior: { confirmCloseConnected } })} />
+        <ToggleRow
+          label="Ask before opening links"
+          description="A clicked ssh://, sftp://, scp:// or telnet:// link asks before it connects, and shows the command a local proxy command would run."
+          checked={b.confirmLinks}
+          onChange={(confirmLinks) => update({ behavior: { confirmLinks } })}
+        />
         <ToggleRow label="Restore tabs on startup" checked={b.restoreTabs} onChange={(restoreTabs) => update({ behavior: { restoreTabs } })} />
         <ToggleRow
           label="Keep tab and pane names"
@@ -708,7 +729,10 @@ function DataPage() {
         </FormField>
       </Section>
       <Section title="Backup">
-        <SettingRow label="Export all sessions" description="Passwords are never exported.">
+        <SettingRow
+          label="Export all sessions"
+          description="Passwords are never exported. Sessions keep which key or login from Credentials they use: export Credentials (Settings › Credentials) to take those along."
+        >
           <Button
             size="sm"
             icon={<Save size={13} />}

@@ -31,6 +31,22 @@ struct Cancelled : std::runtime_error {
     Cancelled() : std::runtime_error("Cancelled") {}
 };
 
+/**
+ * Limits of every walk through a remote tree (folder download, delete, find, synchronize): a server that keeps
+ * answering "here is one more subfolder", or endless entries, must not use up the stack or the memory. Real trees
+ * stay far below both (a path 64 folders deep is already near the path limits of Windows and Linux).
+ */
+struct TreeLimits {
+    int depth = 64;           // folder levels below the starting folder
+    size_t entries = 1000000; // files and folders in one walk
+};
+TreeLimits treeLimits();
+/** Tests only: smaller limits (restore with setTreeLimitsForTests({})). */
+void setTreeLimitsForTests(TreeLimits limits);
+/** Throws SftpError ("The folder is nested too deeply (more than 64 levels)" / "... has more than 1,000,000 files and
+ *  folders") when `depth` or `entries` is past the limit, and logs `where` (the remote path it stopped at). */
+void checkTreeLimits(int depth, size_t entries, const std::string& where);
+
 /** A directory entry plus the size of what a symlink points to (links: target size, 0 when dangling or a folder). */
 struct RemoteEntry {
     SftpEntry entry;
@@ -64,8 +80,11 @@ public:
     virtual void write(const std::shared_ptr<std::string>& data, const ProgressFn& progress) = 0;
     /** Waits for outstanding acknowledgements and closes; sets mtime when > 0 (best effort). */
     virtual void finish(int64_t mtime, const ProgressFn& progress) = 0;
-    /** Error / cancel path: best effort, never throws. */
+    /** Error path: best effort, never throws. What was written may be kept for continuing later (S3: a multipart
+     *  upload that failed on the way). */
     virtual void abort() noexcept = 0;
+    /** The user cancelled: as abort(), but nothing is kept for later. */
+    virtual void cancel() noexcept { abort(); }
 };
 
 struct WriteSpec {
@@ -94,6 +113,14 @@ public:
     /** Folder entries without "." / "..". statLinks resolves symlink targets (linkTargetIsDir, targetSize). */
     virtual std::vector<RemoteEntry> list(const std::string& path, bool statLinks,
                                           const std::atomic<bool>* cancel = nullptr) = 0;
+    /**
+     * A folder to show (the file manager, the side panel): list(path, true), unless the backend has a cheaper listing
+     * whose times may differ from the exact ones. S3: an object's upload time from the listing, not the original time
+     * kept in its metadata, which takes a request per file. Transfers, synchronize and stat() use the exact times.
+     */
+    virtual std::vector<RemoteEntry> listForView(const std::string& path, const std::atomic<bool>* cancel = nullptr) {
+        return list(path, true, cancel);
+    }
     /** nullopt when nothing exists at path; follow = stat (true) or lstat (false). */
     virtual std::optional<SftpEntry> stat(const std::string& path, bool follow) = 0;
     virtual void mkdir(const std::string& path, uint32_t mode = 0755) = 0;
@@ -114,6 +141,9 @@ public:
 
     /** Releases protocol resources (blocking). Further calls fail. */
     virtual void close() = 0;
+
+    /** A time-limited link anyone can open (capabilities().presign); throws SftpError where there is none. */
+    virtual std::string presign(const std::string& path, int64_t seconds);
 };
 
 /** "'path'" for messages. */

@@ -6,6 +6,7 @@
 #include "platform/sys/Errors.h"
 #include "platform/win/sys/WinText.h"
 
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -66,6 +67,57 @@ std::shared_ptr<CommandRelay> takeRelay(SocketHandle s) {
     return r;
 }
 
+/**
+ * The relay threads. None may outlive exit(): one still running while the CRT is torn down (its heap, locks and
+ * per-thread data) crashes the process. A killed command's readers wake only once its processes are gone, which can
+ * be after the caller has already returned from main. So threads are joined here once they have ended (on the next
+ * add) and, at the latest, by the destructor at exit, which also ends the commands still running. Declared after
+ * g_relayMu / g_relays so that it is destroyed before them.
+ */
+class RelayThreads {
+public:
+    void add(std::thread t) {
+        std::lock_guard lock(mu_);
+        for (auto it = threads_.begin(); it != threads_.end();) {
+            if (WaitForSingleObject(it->native_handle(), 0) == WAIT_OBJECT_0) {
+                it->join();
+                it = threads_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        threads_.push_back(std::move(t));
+    }
+
+    ~RelayThreads() {
+        std::map<SocketHandle, std::shared_ptr<CommandRelay>> live;
+        {
+            std::lock_guard lock(g_relayMu);
+            live.swap(g_relays);
+        }
+        for (auto& [sock, r] : live) {
+            r->detach();
+            r->kill();
+            shutdownBoth(r->relaySock);
+        }
+        live.clear();
+        std::lock_guard lock(mu_);
+        const ULONGLONG deadline = GetTickCount64() + 3000;  // a process that will not die must not hang the exit
+        for (std::thread& t : threads_) {
+            const ULONGLONG now = GetTickCount64();
+            const DWORD left = now < deadline ? static_cast<DWORD>(deadline - now) : 0;
+            if (WaitForSingleObject(t.native_handle(), left) == WAIT_OBJECT_0) t.join();
+            else t.detach();
+        }
+        threads_.clear();
+    }
+
+private:
+    std::mutex mu_;
+    std::list<std::thread> threads_;
+};
+RelayThreads g_relayThreads;
+
 bool createPipe(UniqueHandle& parentEnd, UniqueHandle& childEnd, bool childReads, std::string& error) {
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
     HANDLE r = nullptr, w = nullptr;
@@ -79,10 +131,32 @@ bool createPipe(UniqueHandle& parentEnd, UniqueHandle& childEnd, bool childReads
     return true;
 }
 
+/** Our environment with `extra` set (replacing variables of the same name), as a CreateProcessW block. */
+std::wstring environmentBlock(const std::vector<std::pair<std::string, std::string>>& extra) {
+    std::vector<std::wstring> names;
+    for (const auto& [name, value] : extra) names.push_back(widen(name) + L"=");
+    std::wstring block;
+    if (wchar_t* env = GetEnvironmentStringsW()) {
+        for (const wchar_t* e = env; *e; e += wcslen(e) + 1) {
+            const std::wstring entry(e);
+            bool replaced = false;
+            for (const std::wstring& n : names)
+                replaced = replaced || (entry.size() >= n.size() && _wcsnicmp(entry.c_str(), n.c_str(), n.size()) == 0);
+            if (!replaced) block.append(entry).push_back(L'\0');
+        }
+        FreeEnvironmentStringsW(env);
+    }
+    for (const auto& [name, value] : extra) block.append(widen(name) + L"=" + widen(value)).push_back(L'\0');
+    block.push_back(L'\0');
+    return block;
+}
+
 }  // namespace
 
+std::string shellVariableReference(const std::string& name) { return "!" + name + "!"; }
+
 SocketHandle startProxyCommand(const std::string& command, std::function<void(const std::string& line)> onStderrLine,
-                               std::string& error) {
+                               std::string& error, const std::vector<std::pair<std::string, std::string>>& env) {
     SocketHandle mine = kInvalidSocket, relay = kInvalidSocket;
     if (!makeSocketPair(mine, relay, error)) return kInvalidSocket;
     auto r = std::make_shared<CommandRelay>();
@@ -124,12 +198,20 @@ SocketHandle startProxyCommand(const std::string& command, std::function<void(co
     wchar_t comspec[MAX_PATH] = {};
     DWORD n = GetEnvironmentVariableW(L"ComSpec", comspec, MAX_PATH);
     std::wstring shell = (n > 0 && n < MAX_PATH) ? std::wstring(comspec, n) : std::wstring(L"cmd.exe");
-    std::wstring cmdline = L"\"" + shell + L"\" /d /s /c \"" + widen(command) + L"\"";
+    // With variables (the password, see shellVariableReference): delayed expansion, so "!NAME!" is replaced after
+    // cmd has parsed the line and its value is never read as & | < > or quotes. Without, the line runs as written.
+    const wchar_t* flags = env.empty() ? L" /d /s /c \"" : L" /d /v:on /s /c \"";
+    std::wstring cmdline = L"\"" + shell + L"\"" + flags + widen(command) + L"\"";
+    std::wstring envBlock;
+    if (!env.empty()) envBlock = environmentBlock(env);
 
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, TRUE,
-                        CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr,
-                        &si.StartupInfo, &pi)) {
+    const BOOL started = CreateProcessW(
+        nullptr, cmdline.data(), nullptr, nullptr, TRUE,
+        CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT | (env.empty() ? 0 : CREATE_UNICODE_ENVIRONMENT),
+        env.empty() ? nullptr : envBlock.data(), nullptr, &si.StartupInfo, &pi);
+    SecureZeroMemory(envBlock.data(), envBlock.size() * sizeof(wchar_t));
+    if (!started) {
         error = "Unable to start proxy command: " + lastErrorMessage();
         closeSocket(mine);
         return kInvalidSocket;
@@ -154,7 +236,7 @@ SocketHandle startProxyCommand(const std::string& command, std::function<void(co
     }
 
     // socket -> process stdin. EOF/error on the socket means the transport closed its end: kill the command.
-    std::thread([r, mine] {
+    g_relayThreads.add(std::thread([r, mine] {
         char buf[16384];
         for (;;) {
             const long got = recvSome(r->relaySock, buf, sizeof(buf));
@@ -179,10 +261,10 @@ SocketHandle startProxyCommand(const std::string& command, std::function<void(co
         std::lock_guard lock(g_relayMu);
         auto it = g_relays.find(mine);
         if (it != g_relays.end() && it->second == r) g_relays.erase(it);
-    }).detach();
+    }));
 
     // process stdout -> socket. EOF (process exited) half-closes the socket so the transport sees the close.
-    std::thread([r] {
+    g_relayThreads.add(std::thread([r] {
         char buf[16384];
         for (;;) {
             DWORD got = 0;
@@ -190,10 +272,10 @@ SocketHandle startProxyCommand(const std::string& command, std::function<void(co
             if (!sendAll(r->relaySock, std::string_view(buf, got))) break;
         }
         shutdownWrite(r->relaySock);
-    }).detach();
+    }));
 
     // process stderr -> callback, line by line.
-    std::thread([r] {
+    g_relayThreads.add(std::thread([r] {
         std::string pending;
         char buf[4096];
         auto flushLine = [&](std::string line) {
@@ -215,7 +297,7 @@ SocketHandle startProxyCommand(const std::string& command, std::function<void(co
             }
         }
         flushLine(pending);
-    }).detach();
+    }));
 
     return mine;
 }

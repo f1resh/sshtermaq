@@ -7,8 +7,10 @@
 #include "core/Uuid.h"
 #include "platform/sys/Fs.h"
 #include "platform/ui/Dialogs.h"
+#include "s3/S3Transport.h"
 #include "session/SessionManager.h"
 #include "sftp/FindSync.h"
+#include "sftp/S3Fs.h"
 #include "sftp/LocalOpen.h"
 #include "sftp/ScpFs.h"
 #include "sftp/SftpFs.h"
@@ -22,6 +24,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace st {
 
@@ -128,8 +131,12 @@ struct FindJob {
 struct SftpCore : std::enable_shared_from_this<SftpCore> {
     SftpCore(SessionManager& s, Bridge& b) : sessions(s), bridge(b) {
         EngineHooks hooks;
-        hooks.progress = [this](const TransferProgress& p) { bridge.emit("sftp:onProgress", Json::array({Json(p)})); };
-        hooks.conflict = [this](const TransferConflict& c) { bridge.emit("sftp:onConflict", Json::array({Json(c)})); };
+        hooks.progress = [this](const TransferProgress& p) {
+            if (!silenced(p.sftpId)) bridge.emit("sftp:onProgress", Json::array({Json(p)}));
+        };
+        hooks.conflict = [this](const TransferConflict& c) {
+            if (!silenced(c.sftpId)) bridge.emit("sftp:onConflict", Json::array({Json(c)}));
+        };
         engine = std::make_unique<TransferEngine>(std::move(hooks));
     }
 
@@ -141,6 +148,15 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
     std::mutex m;
     std::unordered_map<std::string, SessionPtr> byId;
     std::unordered_map<std::string, std::shared_ptr<FindJob>> finds;  // guarded by m
+
+    // File sessions of a page that was reloaded: nothing more is sent about them (their own mutex: the engine's
+    // hooks check it from its threads).
+    std::mutex silencedMutex;
+    std::unordered_set<std::string> silencedIds;
+    bool silenced(const std::string& sftpId) {
+        std::lock_guard lk(silencedMutex);
+        return silencedIds.count(sftpId) > 0;
+    }
 
     // Edits and their watcher thread.
     std::mutex em;
@@ -187,13 +203,20 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
         checkRunning();
         std::shared_ptr<Transport> t = sessions.transport(connId);
         if (!t) throw SftpError("Not connected");
+        std::shared_ptr<RemoteFs> rfs;
+        if (S3Transport* s3t = t->asS3()) {
+            std::shared_ptr<S3Connection> c = s3t->connection();
+            if (!c) throw SftpError("Not connected");
+            t.reset();
+            rfs = openS3Fs(std::move(c));
+            return registerSession(connId, rfs, opts.parallelTransfers);
+        }
         SshTransport* ssh = t->asSsh();
-        if (!ssh) throw SftpError("File transfer is only available on SSH connections");
+        if (!ssh) throw SftpError("File transfer is only available on SSH and S3 connections");
         if (!ssh->isConnected()) throw SftpError("Not connected");
         std::weak_ptr<Transport> weak = t;
         t.reset();  // never keep the connection alive from here
 
-        std::shared_ptr<RemoteFs> rfs;
         std::string sftpError;
         if (opts.fileProtocol != FileProtocol::Scp) {
             try {
@@ -216,12 +239,15 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
             }
             if (!sftpError.empty()) applog::info("sftp: " + sftpError + "; using SCP on " + connId);
         }
+        return registerSession(connId, rfs, opts.parallelTransfers);
+    }
 
+    Json registerSession(const std::string& connId, const std::shared_ptr<RemoteFs>& rfs, int parallelTransfers) {
         auto s = std::make_shared<SftpSession>();
         s->id = newUuid();
         s->connId = connId;
         s->fs = rfs;
-        engine->addQueue(s->id, rfs, opts.parallelTransfers);
+        engine->addQueue(s->id, rfs, parallelTransfers);
         {
             std::lock_guard lk(m);
             byId[s->id] = s;
@@ -253,6 +279,33 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
         ThreadPool::shared().submit([self, s, guard] { self->teardown(s); });
     }
 
+    /** The page was reloaded: closes every file session without waiting (their transfers are cancelled, finds and
+     *  edits stopped) and sends nothing more about them. Returns how many were open. */
+    int closeForPageReset() {
+        std::vector<SessionPtr> all;
+        {
+            std::lock_guard lk(m);
+            for (auto& [id, s] : byId) all.push_back(s);
+            byId.clear();
+            for (auto& [fid, job] : finds) job->cancel = true;
+        }
+        {
+            std::lock_guard lk(silencedMutex);
+            for (auto& s : all) silencedIds.insert(s->id);
+        }
+        {
+            std::lock_guard lk(em);
+            for (auto it = edits.begin(); it != edits.end();)
+                it = silenced(it->second->sessionId) ? edits.erase(it) : std::next(it);
+        }
+        auto self = shared_from_this();
+        for (auto& s : all) {
+            auto guard = std::make_shared<JobGuard>(*this);
+            ThreadPool::shared().submit([self, s, guard] { self->teardown(s); });
+        }
+        return static_cast<int>(all.size());
+    }
+
     void closeAll() {
         stopping = true;
         std::vector<SessionPtr> all;
@@ -281,7 +334,7 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
         checkRunning();
         auto s = session(id);
         Json out = Json::array();
-        for (auto& e : s->fs->list(path.empty() ? "." : path, true)) out.push_back(e.entry);
+        for (auto& e : s->fs->listForView(path.empty() ? "." : path)) out.push_back(e.entry);
         return out;
     }
 
@@ -306,6 +359,11 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
         checkRunning();
         session(id)->fs->rename(from, to);
         return nullptr;
+    }
+
+    Json presign(const std::string& id, const std::string& path, int64_t seconds) {
+        checkRunning();
+        return session(id)->fs->presign(path, seconds);
     }
 
     Json chmod(const std::string& id, const std::string& path, uint32_t mode) {
@@ -415,7 +473,7 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
             auto emit = [&](FindEvent& ev) {
                 ev.findId = findId;
                 ev.sftpId = s->id;
-                self->bridge.emit("sftp:onFind", Json::array({Json(ev)}));
+                if (!self->silenced(s->id)) self->bridge.emit("sftp:onFind", Json::array({Json(ev)}));
             };
             try {
                 runFind(*s->fs, req, job->cancel, emit);
@@ -489,7 +547,7 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
         ev.localPath = sys::fromPath(e.localPath);
         ev.state = state;
         ev.error = error;
-        bridge.emit("sftp:onEdit", Json::array({Json(ev)}));
+        if (!silenced(e.sessionId)) bridge.emit("sftp:onEdit", Json::array({Json(ev)}));
     }
 
     void edit(const std::string& id, const std::string& remotePath, const EditOptions& opts, Bridge::Responder reply) {
@@ -726,6 +784,10 @@ void SftpService::registerHandlers() {
     bridge.handle("sftp:remove", async([core](const Json& a) {
                       return core->remove(argString(a, 0), argString(a, 1), argBool(a, 2, false));
                   }));
+    bridge.handle("sftp:presign", async([core](const Json& a) {
+                      if (!jsonArg(a, 2).is_number()) throw std::invalid_argument("seconds must be a number");
+                      return core->presign(argString(a, 0), argString(a, 1), a[2].get<int64_t>());
+                  }));
     bridge.handle("sftp:chmod", async([core](const Json& a) {
                       if (!jsonArg(a, 2).is_number()) throw std::invalid_argument("mode must be a number");
                       return core->chmod(argString(a, 0), argString(a, 1), a[2].get<uint32_t>());
@@ -789,6 +851,8 @@ void SftpService::registerHandlers() {
 void SftpService::setEditLauncherForTests(std::function<void(const std::string&, const std::string&)> launcher) {
     impl_->core->editLauncher = std::move(launcher);
 }
+
+int SftpService::closeForPageReset() { return impl_ && !impl_->closed ? impl_->core->closeForPageReset() : 0; }
 
 void SftpService::closeAll() {
     if (!impl_ || impl_->closed) return;

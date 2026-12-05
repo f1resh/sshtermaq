@@ -2,6 +2,50 @@
 
 All notable changes to SSHTermaq. Newest first.
 
+## [1.2.0] - 2026-12-05
+
+### Added
+- Credentials (Settings › Credentials): SSH keys (linked files, or pasted keys stored encrypted) and logins (user name
+  with a password, key and/or agent), chosen per session; remembered key passphrases; an optional master password;
+  export and import in one password-protected file.
+- S3 storage in the file manager: Amazon S3 and S3-compatible services, signed in with an access key, environment
+  variables, `~/.aws` profiles (assume role with MFA, SSO), a login from Credentials or anonymously; parallel parts,
+  "Copy link…", "Copy s3:// path", `s3://` in quick connect and on the command line, self-signed certificates
+  remembered like host keys.
+- A notice in the title bar when a new version is out: a daily check with GitHub, off in Settings › About or with
+  `--no-update-check`, none in the Microsoft Store version.
+- "Allow old SHA-1 RSA" for servers older than OpenSSH 7.2; a failed connection points to it.
+- Finished transfers show their size, number of files and time; one app-log line per transfer.
+
+### Changed
+- Windows: the font picker lists the installed fonts (also those installed for your user only), monospace first, and
+  marks suggestions that aren't installed.
+- Links ask before they connect and show any local command they would run; the import marks sessions that run a
+  command on this computer.
+- After a changed host key, the saved password isn't sent, and forwarding and tunnels stay off until you open them.
+- A jump host also carries targets named `localhost` / `127.0.0.1` (behind it, they mean the jump host itself).
+- Transfers keep the executable permission; links to folders are copied as folders.
+- Windows: built with Control Flow Guard and CET shadow-stack compatibility.
+
+### Fixed
+- A resumed download could mix two versions of a file that changed on the server.
+- After the window reloaded, the old connections stayed open and every tab connected twice.
+- Windows: with an installed and a portable copy, a link could open in the other copy's window.
+- Host names with shell characters in links and on the command line are refused.
+- SOCKS tunnels: a client's unfinished request is limited in size and time.
+- A folder download from a server with very deeply nested folders could crash the app.
+- Encoded user names in `sftp://` and `scp://` links.
+- Resizing the window held up file panels and dialogs.
+- PuTTY keys that ask for more than 1 GiB of memory to unlock are refused.
+- macOS: local terminals failed with more than about 1,000 open files and connections.
+- macOS: fonts you installed yourself showed boxes with the GPU renderer; such terminals now use the DOM renderer.
+
+### Known issues
+- Folders with thousands of small files download slowly (one file at a time).
+- Windows: Ctrl+C does not stop the AWS CLI in a local terminal.
+- The PuTTY `.reg` export leaves out keys and logins from Credentials without saying so.
+- S3: moving a folder has no progress or cancel; an interrupted upload continues only in the same session.
+
 ## [1.1.0] - 2026-11-14
 
 ### Added

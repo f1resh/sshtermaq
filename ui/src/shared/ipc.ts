@@ -25,6 +25,12 @@
  */
 import type {
   AppInfo,
+  InstalledFont,
+  VaultKey,
+  VaultExportResult,
+  VaultImportResult,
+  VaultLogin,
+  VaultStatus,
   AppSettings,
   BackgroundMaterial,
   ConflictResolution,
@@ -47,6 +53,7 @@ import type {
   KnownHost,
   LocalEntry,
   OpenRequest,
+  PageReloadInfo,
   PromptRequest,
   PromptResponse,
   SerialPortInfo,
@@ -60,7 +67,8 @@ import type {
   SyncRequest,
   TransferConflict,
   TransferOptions,
-  TransferProgress
+  TransferProgress,
+  UpdateCheckResult
 } from './types';
 
 export type Unsubscribe = () => void;
@@ -148,6 +156,8 @@ export interface Api {
     rename(sftpId: string, from: string, to: string): Promise<void>;
     remove(sftpId: string, path: string, recursive: boolean): Promise<void>;
     chmod(sftpId: string, path: string, mode: number): Promise<void>;
+    /** A link to a file that anyone can open for `seconds` (S3: capabilities.presign). */
+    presign(sftpId: string, path: string, seconds: number): Promise<string>;
     /** localDir omitted => folder picker. Returns transfer ids ([] when cancelled). */
     download(sftpId: string, remotePaths: string[], localDir?: string, opts?: TransferOptions): Promise<string[]>;
     /** localPaths omitted => file picker. Directories upload recursively. */
@@ -202,8 +212,57 @@ export interface Api {
     /** Returns converted key file content. */
     convert(path: string, passphrase: string, to: 'openssh' | 'ppk'): Promise<string>;
   };
+  /** Credentials: keys (linked files or stored key text). Key text goes UI -> host only when pasted; never back. */
+  vault: {
+    list(): Promise<VaultKey[]>;
+    /** What a pasted text is (type, fingerprint, passphrase protected), before it is stored. Throws for junk / a public key. */
+    inspectText(text: string): Promise<KeyInfo>;
+    /** Stores key text, encrypted. `name` '' = the key's comment. Throws for junk, a public key, a taken name. */
+    addKeyText(name: string, text: string): Promise<VaultKey>;
+    /** Links a key file (only the path is stored); no path: the Open dialog (null when cancelled). */
+    addKeyFile(name: string, path?: string): Promise<VaultKey | null>;
+    rename(id: string, name: string): Promise<VaultKey>;
+    delete(id: string): Promise<void>;
+    /** Forgets the key's remembered passphrase (it is remembered only at the passphrase prompt). */
+    forgetPassphrase(id: string): Promise<void>;
+    /* The optional master password (the secrets are sealed with it on top of the OS protection). */
+    status(): Promise<VaultStatus>;
+    /** Sets it (at least 8 characters); leaves Credentials unlocked. */
+    setMaster(password: string): Promise<void>;
+    /** Rejects when the current one is wrong. */
+    changeMaster(oldPassword: string, newPassword: string): Promise<void>;
+    /** Back to OS protection only; rejects when the password is wrong. */
+    removeMaster(password: string): Promise<void>;
+    /** True when unlocked; a wrong password answers false after a short, growing wait. */
+    unlock(password: string): Promise<boolean>;
+    lock(): Promise<void>;
+    /** The master password is forgotten: deletes every stored secret (stored keys, passwords, passphrases). */
+    reset(): Promise<void>;
+    /**
+     * Writes every key and login to one file sealed with `password` (at least 8 characters); `includeSecrets` adds the
+     * logins' stored passwords and the keys' remembered passphrases. Asks where (save dialog) unless `path` is given;
+     * null when cancelled.
+     */
+    exportFile(password: string, includeSecrets: boolean, path?: string): Promise<VaultExportResult | null>;
+    /** Adds what an exported file holds (merged: what is already here is skipped). Open dialog unless `path`; null when cancelled. */
+    importFile(password: string, path?: string): Promise<VaultImportResult | null>;
+    /** A stored key written to a file the user picks (owner-only). The path, or null when cancelled. */
+    exportKey(id: string): Promise<string | null>;
+    listLogins(): Promise<VaultLogin[]>;
+    /** `password`: the password to store when login.password is 'stored' (required then). Throws for a taken name, no user. */
+    addLogin(login: Omit<VaultLogin, 'id' | 'createdAt' | 'updatedAt'>, password?: string | null): Promise<VaultLogin>;
+    /** `password`: a new password to store; null / omitted keeps the stored one. Leaving 'stored' deletes it. */
+    updateLogin(login: VaultLogin, password?: string | null): Promise<VaultLogin>;
+    deleteLogin(id: string): Promise<void>;
+    onChanged(cb: () => void): Unsubscribe;
+  };
   serial: {
     listPorts(): Promise<SerialPortInfo[]>;
+  };
+  s3: {
+    /** The profiles of ~/.aws/config and ~/.aws/credentials (AWS_CONFIG_FILE / AWS_SHARED_CREDENTIALS_FILE), sorted;
+     *  `files` says where they were looked for. */
+    profiles(): Promise<{ profiles: string[]; files: string[] }>;
   };
   shells: {
     /** The shells installed here, for local terminals; empty where the OS cannot host them. */
@@ -233,6 +292,11 @@ export interface Api {
     setUiScale(factor: number): void;
     /** Drains open requests queued from CLI args / second instances. */
     takeOpenRequests(): Promise<OpenRequest[]>;
+    /** Keeps the workspace in the host's memory (never on disk), for the page that replaces this one after a reload. */
+    setReloadSnapshot(snapshot: unknown): void;
+    /** Once per page: whether it replaced a reloaded page, how many of that page's connections the host closed, and
+     *  that page's last workspace. */
+    takeReloadInfo(): Promise<PageReloadInfo>;
     onOpenRequest(cb: (req: OpenRequest) => void): Unsubscribe;
     getState<T = unknown>(key: string): Promise<T | undefined>;
     setState(key: string, value: unknown): Promise<void>;
@@ -241,7 +305,8 @@ export interface Api {
     /** System bell. */
     beep(): void;
     /** Installed font families, sorted; [] where the page can list them itself (Windows: Local Font Access). */
-    listFonts(): Promise<string[]>;
+    /** The font families installed on this computer, sorted, with the monospace ones marked. */
+    listFonts(): Promise<InstalledFont[]>;
     /** data: URL of a local (audio) file, null if unreadable. */
     readFileDataUrl(path: string): Promise<string | null>;
     logDirectory(): Promise<string>;
@@ -251,6 +316,11 @@ export interface Api {
     onCloseRequested(cb: () => void): Unsubscribe;
     confirmClose(allow: boolean): void;
     quit(): void;
+  };
+  /** The version check (native/src/app/UpdateCheck.h): one request for GitHub's latest release. Refused in a Store
+   *  package and with --no-update-check (AppInfo.updateChecks). When to ask is up to the UI (src/store/updates.ts). */
+  update: {
+    check(): Promise<UpdateCheckResult>;
   };
   /** Native window controls (the UI draws its own title bar with tabs + caption buttons). */
   window: {
@@ -374,6 +444,7 @@ export const API_SCHEMA = {
     rename: 'invoke',
     remove: 'invoke',
     chmod: 'invoke',
+    presign: 'invoke',
     download: 'invoke',
     upload: 'invoke',
     cancelTransfer: 'send',
@@ -411,8 +482,35 @@ export const API_SCHEMA = {
     inspect: 'invoke',
     convert: 'invoke'
   },
+  vault: {
+    list: 'invoke',
+    inspectText: 'invoke',
+    addKeyText: 'invoke',
+    addKeyFile: 'invoke',
+    rename: 'invoke',
+    delete: 'invoke',
+    forgetPassphrase: 'invoke',
+    status: 'invoke',
+    setMaster: 'invoke',
+    changeMaster: 'invoke',
+    removeMaster: 'invoke',
+    unlock: 'invoke',
+    lock: 'invoke',
+    reset: 'invoke',
+    exportFile: 'invoke',
+    importFile: 'invoke',
+    exportKey: 'invoke',
+    listLogins: 'invoke',
+    addLogin: 'invoke',
+    updateLogin: 'invoke',
+    deleteLogin: 'invoke',
+    onChanged: 'event'
+  },
   serial: {
     listPorts: 'invoke'
+  },
+  s3: {
+    profiles: 'invoke'
   },
   shells: {
     list: 'invoke'
@@ -437,6 +535,8 @@ export const API_SCHEMA = {
     onFullscreenChanged: 'event',
     setUiScale: 'send',
     takeOpenRequests: 'invoke',
+    setReloadSnapshot: 'send',
+    takeReloadInfo: 'invoke',
     onOpenRequest: 'event',
     getState: 'invoke',
     setState: 'invoke',
@@ -450,6 +550,9 @@ export const API_SCHEMA = {
     onCloseRequested: 'event',
     confirmClose: 'send',
     quit: 'send'
+  },
+  update: {
+    check: 'invoke'
   },
   window: {
     minimize: 'send',

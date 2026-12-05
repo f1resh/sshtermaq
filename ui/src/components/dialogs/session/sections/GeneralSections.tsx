@@ -2,7 +2,7 @@
  * Session editor: Session, Connection and Proxy sections.
  */
 import { useMemo } from 'react';
-import { Cable, Lock, LogIn, Network, Plus, SquareTerminal, Trash2, Usb } from 'lucide-react';
+import { Cable, Cloud, Lock, LogIn, Network, Plus, SquareTerminal, Trash2, Usb } from 'lucide-react';
 import { Button, IconButton, NumberInput, Select, TextArea, TextInput } from '@/components/ui';
 import { DEFAULT_PORTS, normalizeFolder, sessionLabel } from '@shared/defaults';
 import { osTerms } from '@shared/platform';
@@ -19,9 +19,11 @@ import {
   type ComboOption,
   type SegmentOption
 } from '../../common/controls';
+import { useVaultLogins } from '@/store/vault';
 import { useEditor } from '../editorContext';
 import { fallbackSessionName, splitHostInput, switchProtocol } from '../sessionModel';
 import { LocalFields } from './localFields';
+import { S3ConnectionFields } from './S3Sections';
 import { BaudRateInput, SerialLineInput } from './serialInputs';
 
 const OPEN_AS_OPTIONS: readonly SegmentOption<SessionView>[] = [
@@ -35,7 +37,8 @@ export const PROTOCOL_OPTIONS: readonly SegmentOption<Protocol>[] = [
   { value: 'rlogin', label: 'Rlogin', icon: <LogIn size={14} /> },
   { value: 'raw', label: 'Raw', icon: <Cable size={14} /> },
   { value: 'serial', label: 'Serial', icon: <Usb size={14} /> },
-  { value: 'local', label: 'Local', icon: <SquareTerminal size={14} />, title: 'A shell on this computer (cmd, PowerShell, bash, zsh, …)' }
+  { value: 'local', label: 'Local', icon: <SquareTerminal size={14} />, title: 'A shell on this computer (cmd, PowerShell, bash, zsh, …)' },
+  { value: 's3', label: 'S3', icon: <Cloud size={14} />, title: 'S3-compatible storage (AWS, R2, MinIO, …) in a file manager tab' }
 ];
 
 const TRISTATE_OPTIONS: readonly SegmentOption<TriState>[] = [
@@ -54,7 +57,9 @@ const FAMILY_OPTIONS: readonly SegmentOption<AddressFamily>[] = [
 
 export function SessionSection() {
   const { draft, update, fieldError, warning, isDefault, folders } = useEditor();
-  const network = draft.protocol !== 'serial' && draft.protocol !== 'local';
+  const logins = useVaultLogins();
+  const loginUser = draft.ssh.auth.loginId ? logins.find((l) => l.id === draft.ssh.auth.loginId)?.username : undefined;
+  const network = draft.protocol !== 'serial' && draft.protocol !== 'local' && draft.protocol !== 's3';
   const folderOptions = useMemo<ComboOption[]>(
     () => [{ value: '', label: '(root)' }, ...folders.map((f) => ({ value: f }))],
     [folders]
@@ -142,7 +147,13 @@ export function SessionSection() {
             {draft.protocol !== 'raw' && (
               <FormField
                 label={draft.protocol === 'rlogin' ? 'Remote username' : 'Username'}
-                hint={draft.protocol === 'ssh' ? 'Leave empty to be asked when connecting' : 'Sent automatically when logging in'}
+                hint={
+                  draft.protocol === 'ssh' && draft.ssh.auth.loginId
+                    ? `Replaced by the login's user name (${loginUser ?? 'login not found'}): Authentication › Sign in with`
+                    : draft.protocol === 'ssh'
+                      ? 'Leave empty to be asked when connecting'
+                      : 'Sent automatically when logging in'
+                }
                 span={2}
                 htmlFor="se-user"
               >
@@ -152,6 +163,8 @@ export function SessionSection() {
           </FieldGrid>
         ) : draft.protocol === 'local' ? (
           <LocalFields />
+        ) : draft.protocol === 's3' ? (
+          <S3ConnectionFields />
         ) : (
           <FieldGrid cols={2}>
             <FormField label="Serial line" error={fieldError('serial.line')} htmlFor="se-line">
@@ -500,14 +513,17 @@ export function ProxySection() {
           <FormField label="Exclude hosts" hint="Comma or space separated patterns that bypass the proxy, e.g. *.local, 10.*">
             <TextInput className="mono-input" value={p.excludeHosts} onChange={(v) => update((d) => void (d.proxy.excludeHosts = v))} placeholder="(none)" />
           </FormField>
-          <div className="dlg-rows">
-            <ToggleRow
-              label="Use the proxy for local addresses"
-              description="Also proxy connections to localhost, 127.0.0.0/8 and ::1."
-              checked={p.proxyLocalhost}
-              onChange={(v) => update((d) => void (d.proxy.proxyLocalhost = v))}
-            />
-          </div>
+          {/* A jump host always carries local addresses: behind it, localhost is the jump host's own. */}
+          {p.type !== 'ssh' && (
+            <div className="dlg-rows">
+              <ToggleRow
+                label="Use the proxy for local addresses"
+                description="Also proxy connections to localhost, 127.0.0.0/8 and ::1."
+                checked={p.proxyLocalhost}
+                onChange={(v) => update((d) => void (d.proxy.proxyLocalhost = v))}
+              />
+            </div>
+          )}
           {p.type !== 'command' && (
             <FormField label="Resolve host names at the proxy" hint="Auto = yes for SOCKS 4a/5 and HTTP">
               <SegmentedControl value={p.dnsAtProxy} options={TRISTATE_OPTIONS} onChange={(v) => update((d) => void (d.proxy.dnsAtProxy = v))} />

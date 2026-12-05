@@ -23,6 +23,7 @@
 #include "session/SessionManager.h"
 
 #include "bridge/Bridge.h"
+#include "core/HostName.h"
 #include "core/Log.h"
 #include "core/Strings.h"
 #include "core/Uuid.h"
@@ -253,6 +254,9 @@ public:
     /** Shutdown fallback for a transport that never reported onClose: make all callbacks no-ops. */
     void detach() { detached_ = true; }
 
+    /** The page that opened it is gone: nothing more is sent to the UI (the close itself runs as usual). */
+    void silence() { silenced_ = true; }
+
     /** Flusher thread: emit the pending batch whose 8 ms window ended. */
     void flushScheduled() {
         std::lock_guard lock(outMutex_);
@@ -296,7 +300,7 @@ public:
             std::lock_guard lock(stateMutex_);
             events_.push_back(e);
             while (events_.size() > kMaxEventLog) events_.pop_front();
-            mgr_.bridge.emit("conn:onEventLog", Json::array({connId_, e}));
+            if (!silenced_) mgr_.bridge.emit("conn:onEventLog", Json::array({connId_, e}));
         }
         log_.event(message);
     }
@@ -348,7 +352,7 @@ public:
     PromptResponse prompt(const PromptInput& input) override {
         PromptResponse cancelled;
         cancelled.cancelled = true;
-        if (detached_) return cancelled;
+        if (detached_ || silenced_) return cancelled;
         if (mgr_.bridge.dispatcher().isUiThread()) {
             applog::error("Prompter::prompt called on the UI thread; refusing to block it");
             return cancelled;
@@ -384,7 +388,7 @@ public:
             mgr_.prompts.erase(pp->id);
         }
         if (!answered) {
-            mgr_.bridge.emit("prompts:onCancel", Json::array({pp->id}));
+            if (!silenced_) mgr_.bridge.emit("prompts:onCancel", Json::array({pp->id}));
             result = cancelled;
         }
         return result;
@@ -493,6 +497,7 @@ private:
         if (pending_.empty()) return;
         std::string data;
         data.swap(pending_);
+        if (silenced_) return;
         mgr_.bridge.emit("conn:onData", Json::array({connId_, std::move(data)}));
         lastFlush_ = Clock::now();
     }
@@ -504,6 +509,8 @@ private:
             target += session_.serial.line;
         } else if (session_.protocol == Protocol::Local) {
             target += localProgramName(session_.local.command);
+        } else if (session_.protocol == Protocol::S3) {
+            target += session_.s3.endpoint.empty() ? std::string("AWS") : session_.s3.endpoint;
         } else {
             const bool ipv6 = session_.host.find(':') != std::string::npos;
             target += (ipv6 ? "[" + session_.host + "]" : session_.host) + ":" + std::to_string(session_.port);
@@ -552,7 +559,7 @@ private:
         std::lock_guard lock(outMutex_);
         if (finalEmitted_) return;
         emitDataLocked();
-        mgr_.bridge.emit("conn:onStatus", Json::array({std::move(ev)}));
+        if (!silenced_) mgr_.bridge.emit("conn:onStatus", Json::array({std::move(ev)}));
         if (close) finalEmitted_ = true;
     }
 
@@ -560,6 +567,7 @@ private:
     const std::string connId_;
     const SessionConfig session_;
     std::atomic<bool> detached_{false};
+    std::atomic<bool> silenced_{false};  // its page was reloaded: no more events
     std::atomic<bool> closing_{false};  // close requested or closed: no new prompts, input dropped
     bool reaped_ = false;               // guarded by ManagerCore::mutex
 
@@ -770,9 +778,12 @@ void SessionManager::open(const ConnOpenRequest& reqIn) {
         if (trim(s.serial.line).empty()) throw std::invalid_argument("Serial line is required");
     } else if (s.protocol == Protocol::Local) {
         s.translation.charset = "UTF-8";  // a pseudo-terminal speaks UTF-8 (ConPTY always; macOS with LANG set)
+    } else if (s.protocol == Protocol::S3) {
+        // Checked by S3Transport (endpoint, bucket); S3 sessions have no host and no terminal.
     } else {
         s.host = trim(s.host);
         if (s.host.empty()) throw std::invalid_argument("Host name is required");
+        if (!isValidHostName(s.host)) throw std::invalid_argument("Not a valid host name or IP address: \"" + s.host + "\"");
         if (s.port == 0) s.port = defaultPort(s.protocol);
         if (s.port <= 0 || s.port > 65535) throw std::invalid_argument("Invalid port number");
     }
@@ -802,6 +813,7 @@ void SessionManager::open(const ConnOpenRequest& reqIn) {
     ctx.prompter = conn.get();
     ctx.knownHosts = &impl_->store.knownHosts();
     ctx.credentials = &impl_->store.credentials();
+    ctx.vault = &impl_->store.vault();
     Store* store = &impl_->store;
     ctx.resolveSession = [store](const std::string& id) { return store->getSession(id); };
 
@@ -885,6 +897,20 @@ int SessionManager::activeCount() const {
     for (const auto& [id, c] : impl_->conns)
         if (!c->closed()) ++n;
     return n;
+}
+
+int SessionManager::closeForPageReset() {
+    std::vector<std::shared_ptr<Connection>> live;
+    {
+        std::lock_guard lock(impl_->mutex);
+        for (const auto& [id, c] : impl_->conns)
+            if (!c->closed()) live.push_back(c);
+    }
+    for (auto& c : live) {
+        c->silence();
+        c->requestClose();  // also withdraws its prompts
+    }
+    return static_cast<int>(live.size());
 }
 
 void SessionManager::closeAll() {

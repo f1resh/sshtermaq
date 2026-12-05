@@ -10,10 +10,10 @@ them depends on another.
 
 | Part | What it tests | Framework | Where | Automated | Size | Run time |
 |---|---|---|---|---|---|---|
-| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files) | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 12 suites, 232 test cases | about 1 minute |
-| **UI unit tests** | pure TypeScript logic of the React UI: keyboard mapping, quick connect parser, file manager paths and shortcuts, tab titles and persistence, pane closing, SFTP panel, focus and sidebar actions, built-in themes and colour schemes, version and build id in About, the macOS key bindings and menu bar, UI errors reported to the app log; the bridge contract between the UI, the native host and the mock backend; local terminal labels, sessions, restore, quick connect and reported folders; tab and pane names; the .DS_Store default per system | Vitest 4 | `ui/src/**/*.test.ts`, next to the code | yes | 16 files, 142 tests | under 2 seconds |
-| **UI browser tests** | the React UI in a real browser (Edge on Windows) against the mock backend, in the Windows and the macOS layout: welcome screen, title bar, session editor, sidebar, command palette, connecting, terminal input and output, quick connect, split panes, restarting after a lost connection, opening local terminals (also from quick connect), download / upload / move under a new name, renaming tabs and panes, names after a restart, the SFTP panel, the two-pane file manager, import and export, the key generator, settings | Playwright Test | `ui/e2e/*.spec.ts` | yes | 14 files, 73 tests, each run twice (146, of which 2 macOS-only skip in the Windows layout) | about 5 minutes |
-| **End-to-end and visual checks** | the whole UI, either inside the real app or in a browser against the mock backend | Playwright scripts | `ui/scripts/app.mjs`, `ui/scripts/shot.mjs`, `ui/scripts/checks/` | no, run by hand | `checks/local-terminal.mjs` | seconds |
+| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, S3 (signing, sign-in, the HTTP client, the S3 file system), proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files), the version check | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 13 suites, 351 test cases | about 2 minutes |
+| **UI unit tests** | pure TypeScript logic of the React UI: keyboard mapping, quick connect parser, file manager paths and shortcuts, tab titles and persistence, pane closing, SFTP panel, focus and sidebar actions, built-in themes and colour schemes, version and build id in About, the macOS key bindings and menu bar, UI errors reported to the app log; the bridge contract between the UI, the native host and the mock backend; local terminal labels, sessions, restore, quick connect and reported folders; tab and pane names; the .DS_Store default per system; finished transfers' times; the font picker's lists; Credentials (which sessions and logins use a key or a login, how a login signs in, names; unlocking and retrying when they are locked; what an import did); the tabs a reloaded window gets back; host names (the cases shared with the native check); the question before a link connects; imported sessions that run a command on this computer; the s3:// path of a file or folder; the version check (when it asks, what it offers, skip and remind me tomorrow); "Allow old SHA-1 RSA" in saved sessions; the WebGL renderer's font check (DOM for fonts a canvas can't draw) | Vitest 4 | `ui/src/**/*.test.ts`, next to the code | yes | 29 files, 266 tests | under 2 seconds |
+| **UI browser tests** | the React UI in a real browser (Edge on Windows) against the mock backend, in the Windows and the macOS layout: welcome screen, title bar, session editor, sidebar, command palette, connecting, terminal input and output, quick connect, split panes, restarting after a lost connection, opening local terminals (also from quick connect), download / upload / move under a new name, renaming tabs and panes, names after a restart, the SFTP panel, the two-pane file manager, import and export, the key generator, settings, Credentials (keys, logins, remembered passphrases, the master password, export and import), links asking before they connect, S3 sessions, a changed host key, the version check, old servers that only speak ssh-rsa | Playwright Test | `ui/e2e/*.spec.ts` | yes | 24 files, 114 tests, each run twice (228, of which 2 macOS-only skip in the Windows layout) | about 6 minutes |
+| **End-to-end and visual checks** | the whole UI, either inside the real app or in a browser against the mock backend | Playwright scripts | `ui/scripts/app.mjs`, `ui/scripts/shot.mjs`, `ui/scripts/checks/` | no, run by hand | `checks/local-terminal.mjs`, `checks/terminal-fonts.mjs`, `checks/reload-and-second-start.mjs`, `checks/update-check.mjs`, `checks/ssh-credentials.mjs`, `checks/s3.mjs`, `checks/s3-aws.mjs` (internet) | seconds to minutes |
 
 The browser tests cover the main screens and dialogs, not yet the host key and password prompts or the color scheme
 editor. There is no CI: tests run when a developer runs them, or through the build scripts:
@@ -71,6 +71,7 @@ skip those test cases (they don't fail) when a tool is missing:
 | `TestExecProcess.*` | runs real commands (through `posixShell()`) for the server's exec channels; the OS parts are in `native/tests/platform/<os>/support` |
 | `TestTransport.h` | a recording `TransportListener` and a scriptable `Prompter` |
 | `TestBridge.h` | a `Bridge` with an inline dispatcher: call a handler the way the UI would and collect the events it sends |
+| `TestHttpServer.*` | an HTTP / HTTPS server (a fresh self-signed certificate) with several connections, keep-alive and a fault per answer: closed without an answer, cut after N bytes, stalled after N body bytes, delayed |
 | `TestNet.*` | socket helpers shared by the test servers and the socket tests, on the platform layer; the raw ones (abortive close, urgent bytes, waiting on many sockets) are in `native/tests/platform/<os>/support` |
 | `support_tests.cpp` | self-tests of all of the above |
 
@@ -208,15 +209,15 @@ TEST_CASE("ssh: password authentication, shell echo and exit code", "[ssh]") {
 
 ## 5. What is tested
 
-### Native tests (232 test cases)
+### Native tests (351 test cases)
 
-215 run by default; `putty: real registry smoke test` and `codepage (Windows): regenerate the tables` are hidden. The **Needs** column shows the tool without which a
+347 run by default; `putty: real registry smoke test`, `codepage (Windows): regenerate the tables` and the two `proxy exit child` helpers are hidden. The **Needs** column shows the tool without which a
 test case is skipped. On macOS every suite runs; its `platform_ui` has the macOS local files tests (listed after
 Windows' below). The other counts are Windows'.
 
-#### app — `st_test_app.exe` (29)
+#### app — `st_test_app.exe` (44)
 
-Command line (PuTTY-compatible options, `ssh://` / `sftp://` URLs, `-load`, `--version`), data-folder resolution (portable / installed / override), the version and build id (`BuildInfo`), the embedded web UI (index parsing, request paths, content types, loading the embedded test files), and the host window policy (`HostController` against a fake window: allowed pages and origins, window events (menu bar commands and title bar insets too), confirming close, saved placement). *Kind: unit.* Source: [native/tests/app](../native/tests/app).
+Command line (PuTTY-compatible options, `ssh://` / `sftp://` URLs, `-load`, `--version`), data-folder resolution (portable / installed / override), the version and build id (`BuildInfo`), the embedded web UI (index parsing, request paths, content types, loading the embedded test files), and the host window policy (`HostController` against a fake window: allowed pages and origins, window events (menu bar commands and title bar insets too), confirming close, saved placement), and what a reloaded page gets (`PageHandover`). *Kind: unit.* Source: [native/tests/app](../native/tests/app).
 
 | Test case | Tags | Needs (skipped without) | File |
 |---|---|---|---|
@@ -224,6 +225,10 @@ Command line (PuTTY-compatible options, `ssh://` / `sftp://` URLs, `-load`, `--v
 | cli: [user@]host[:port] uses the default template | `[app][cli]` |  | `cli_tests.cpp` |
 | cli: protocol flags set the default port unless -P is given | `[app][cli]` |  | `cli_tests.cpp` |
 | cli: sftp:// and scp:// open the file manager | `[app][cli]` |  | `cli_tests.cpp` |
+| host names: the shared cases (the UI's isValidHost passes the same file) | `[app][cli][host]` | `native/tests/fixtures/host-names.json` | `cli_tests.cpp` |
+| cli: a host with shell characters is refused, in a link and as an argument | `[app][cli][host]` |  | `cli_tests.cpp` |
+| cli: user names in links are decoded; a password in a link is dropped | `[app][cli]` |  | `cli_tests.cpp` |
+| cli: a link is marked, and does not take forwarding or tunnels from Default Settings | `[app][cli]` |  | `cli_tests.cpp` |
 | cli: -l, -pw, -i, flags | `[app][cli]` |  | `cli_tests.cpp` |
 | cli: -load merges saved session, explicit options win regardless of order | `[app][cli]` |  | `cli_tests.cpp` |
 | cli: port forwarding specs | `[app][cli]` |  | `cli_tests.cpp` |
@@ -232,6 +237,7 @@ Command line (PuTTY-compatible options, `ssh://` / `sftp://` URLs, `-load`, `--v
 | cli: -m reads the remote command, -pwfile the password | `[app][cli]` |  | `cli_tests.cpp` |
 | cli: logging, misc options, unknown options | `[app][cli]` |  | `cli_tests.cpp` |
 | cli: host options are split off | `[app][cli]` |  | `cli_tests.cpp` |
+| cli: --no-update-check turns the version check off for this run | `[app][cli][update]` |  | `cli_tests.cpp` |
 | cli: --version and -V ask for the version; -v stays PuTTY's verbose | `[app][cli]` |  | `cli_tests.cpp` |
 | cli: parse with a real Store (-load + default template) | `[app][cli]` |  | `cli_tests.cpp` |
 | buildinfo: version, build number and commit come from the build | `[app][buildinfo]` |  | `buildinfo_tests.cpp` |
@@ -242,15 +248,24 @@ Command line (PuTTY-compatible options, `ssh://` / `sftp://` URLs, `-load`, `--v
 | host: messages from other origins are ignored; a new page first gets the window state | `[app][host]` |  | `host_tests.cpp` |
 | host: closing asks the page while sessions are active | `[app][host]` |  | `host_tests.cpp` |
 | host: the window placement is kept in state.json | `[app][host]` |  | `host_tests.cpp` |
+| host: resizing does not hold up the shared worker pool (500 size changes, then a pool job starts within 100 ms; the newest one saved once quiet; a final one at once) | `[app][host]` |  | `host_tests.cpp` |
 | host: the bundled UI is served under its origin | `[app][host]` |  | `host_tests.cpp` |
 | host: menu bar commands and the title bar insets reach the page | `[app][host]` |  | `host_tests.cpp` |
 | host: the controller releases the window's hooks | `[app][host]` |  | `host_tests.cpp` |
+| page handover: the first page closes nothing and is not a reload | `[app][reload]` |  | `page_handover_tests.cpp` |
+| page handover: a reload closes the old page's connections and hands over its workspace once | `[app][reload]` | closed once per reload; the newest workspace; asked again: no longer a reload | `page_handover_tests.cpp` |
+| page handover: a reload before the page sent a workspace hands over none | `[app][reload]` |  | `page_handover_tests.cpp` |
+| update: versions are N.N.N, with an optional v, and compare as numbers | `[app][update]` | `1.2.0` < `1.10.0`; pre-release tags, junk and spaces refused | `update_tests.cpp` |
+| update: GitHub's answer gives the version and a release page built here | `[app][update]` | the answer's own links never used; drafts, pre-releases, odd tags and non-JSON refused | `update_tests.cpp` |
+| update: the request, and what it sends | `[app][update]` | newer / same / older; only `User-Agent: SSHTermaq` and `Accept`, no cookie or authorization; a 403, junk, a pre-release, an answer over 1 MB; a running version that is not N.N.N asks nothing | `update_tests.cpp` |
+| update: a slow server, no server, an untrusted certificate | `[app][update]` | a self-signed server gets no request (only what the system trusts) | `update_tests.cpp` |
+| update: this test run is not a Store package | `[app][update]` | `sys::installChannel()` | `update_tests.cpp` |
 | ui: index lines map paths to resource ids | `[app][ui]` |  | `ui_tests.cpp` |
 | ui: request URIs become paths relative to the UI root | `[app][ui]` |  | `ui_tests.cpp` |
 | ui: content types by extension | `[app][ui]` |  | `ui_tests.cpp` |
 | ui: files embedded as resources are found by path | `[app][ui]` |  | `ui_tests.cpp` |
 
-#### core — `st_test_core.exe` (6)
+#### core — `st_test_core.exe` (9)
 
 Strings (UTF-8 paths, UTF-8 validation, UTF-16LE), crypto helpers, session defaults and lenient JSON parsing, bridge message routing, app log rotation. *Kind: unit.* Source: [native/tests/core](../native/tests/core).
 
@@ -261,9 +276,12 @@ Strings (UTF-8 paths, UTF-8 validation, UTF-16LE), crypto helpers, session defau
 | crypto: base64 + fingerprint | — |  | `core_tests.cpp` |
 | types: session defaults and lenient parsing | — |  | `core_tests.cpp` |
 | bridge: invoke, send and events | — |  | `core_tests.cpp` |
+| bridge: a reloaded page gets no answers or events meant for the page before it | — | the new page's ids start at 1 again: the old page's late answer (also a dropped one) and its queued events never reach it; within one page as before | `core_tests.cpp` |
 | log: a full log is kept as `<name>.1.log` and a new one starts | — |  | `core_tests.cpp` |
+| threads: with every worker blocked a new job still runs; the extra workers end when idle | `[core][threads]` |  | `threading_tests.cpp` |
+| threads: the debouncer runs the newest call once things are quiet | `[core][threads]` |  | `threading_tests.cpp` |
 
-#### keys — `st_test_keys.exe` (7)
+#### keys — `st_test_keys.exe` (9)
 
 Key generation, PuTTY PPK v2/v3 read/write and encryption, OpenSSH <-> PPK conversion, cross-checks with `ssh-keygen` and `plink`. *Kind: unit + cross-check.* Source: [native/tests/keys](../native/tests/keys).
 
@@ -271,13 +289,15 @@ Key generation, PuTTY PPK v2/v3 read/write and encryption, OpenSSH <-> PPK conve
 |---|---|---|---|
 | keygen: ed25519 / rsa / ecdsa produce loadable OpenSSH and PPK files | `[keys]` |  | `keys_tests.cpp` |
 | ppk: encrypted v3 asks for the passphrase and rejects wrong ones | `[keys][ppk]` |  | `keys_tests.cpp` |
+| ppk: a v3 file may ask for at most 1 GiB and about a minute of work to unlock (refused while parsing, before the passphrase; a 64 MB key opens) | `[keys][ppk]` |  | `keys_tests.cpp` |
 | ppk: v2 writer round-trips and tampering is detected | `[keys][ppk]` |  | `keys_tests.cpp` |
 | convert: OpenSSH <-> PPK | `[keys]` |  | `keys_tests.cpp` |
 | OpenSSH keys made by ssh-keygen load (encrypted with bcrypt KDF) | `[keys][openssh]` | OpenSSH `ssh-keygen` | `keys_tests.cpp` |
 | plink authenticates with PPK files written by us | `[keys][plink]` | PuTTY `plink` | `keys_tests.cpp` |
 | detectKeyFormat | `[keys]` |  | `keys_tests.cpp` |
+| key text (pasted or stored in Credentials): inspect and load without a file | `[keys][vault]` | OpenSSH and PPK text; a public key and junk refused | `keys_tests.cpp` |
 
-#### net — `st_test_net.exe` (32)
+#### net — `st_test_net.exe` (35)
 
 Local echo / line editing, proxy rules, sockets, SOCKS5 handshake, Raw / Telnet / Rlogin against scripted servers, the local terminal transport with this computer's default shell (Windows: PowerShell; macOS: the login shell), and the socket semantics every OS must reproduce (`[edge]`: partial writes, idle CPU, FIN and RST, urgent data, many sockets, proxy commands). *Kind: unit + integration.* Source: [native/tests/net](../native/tests/net).
 
@@ -289,8 +309,9 @@ Local echo / line editing, proxy rules, sockets, SOCKS5 handshake, Raw / Telnet 
 | ldisc: backspace removes a whole UTF-8 character | `[net][ldisc]` |  | `net_tests.cpp` |
 | ldisc: ^U kills the line, ^C is sent immediately | `[net][ldisc]` |  | `net_tests.cpp` |
 | ldisc: echo without editing | `[net][ldisc]` |  | `net_tests.cpp` |
-| proxy: exclusions and localhost | `[net][proxy]` |  | `net_tests.cpp` |
+| proxy: exclusions and localhost | `[net][proxy]` | a jump host always carries local addresses (localhost behind it is its own); its exclusion patterns still apply | `net_tests.cpp` |
 | proxy: telnet/command template expansion | `[net][proxy]` |  | `net_tests.cpp` |
+| proxy: a local proxy command takes only plain names; the password goes through the environment | `[net][proxy]` |  | `net_tests.cpp` |
 | sockets: connect refused, pair and listen | `[net]` |  | `net_tests.cpp` |
 | proxy: SOCKS5 handshake is byte-exact | `[net][proxy]` |  | `net_tests.cpp` |
 | raw: bytes pass through both ways | `[net][raw]` |  | `net_tests.cpp` |
@@ -310,6 +331,8 @@ Local echo / line editing, proxy rules, sockets, SOCKS5 handshake, Raw / Telnet 
 | edge: connections work while many other sockets are open | `[net][edge]` |  | `semantics_tests.cpp` |
 | edge: a proxy command's output reaches the session, its errors the event log | `[net][edge][proxy]` |  | `semantics_tests.cpp` |
 | edge: closing the session ends a running proxy command promptly | `[net][edge][proxy]` |  | `semantics_tests.cpp` |
+| edge: a proxy command gets any password unchanged, and a bad host name runs nothing | `[net][edge][proxy]` |  | `semantics_tests.cpp` |
+| edge: exiting with a proxy command running ends the command and does not crash (runs a copy of the test program: the hidden `[.][proxy-exit-child]` cases exit with the command running, or right after closing it) | `[net][edge][proxy]` |  | `semantics_tests.cpp` |
 | local: program names for labels | `[local]` |  | `local_transport_tests.cpp` |
 | local: there is a default shell | `[local]` |  | `local_transport_tests.cpp` |
 | local: the default shell runs, takes input and reports its exit code | `[local]` |  | `local_transport_tests.cpp` |
@@ -350,15 +373,17 @@ The platform layer's tier 0 (`native/src/platform/sys`): what every OS's impleme
 | pty (Windows): the shell list has Command Prompt and one default | `[platform][pty]` |  | `pty_win_tests.cpp` |
 | pty (Windows): WSL distributions are named without quotes | `[platform][pty]` | wsl.exe keeps quotes as part of the name | `pty_win_tests.cpp` |
 
-On macOS, `pty_posix_tests.cpp` has the POSIX counterparts (7): output and exit code, command-line splitting, input / resize / environment / a non-ASCII folder, default signal handling for the program, kill hangs it up, readable errors, and the shell list starting with the login shell.
+On macOS, `pty_posix_tests.cpp` has the POSIX counterparts (8): output and exit code, command-line splitting, input / resize / environment / a non-ASCII folder, default signal handling for the program, kill hangs it up, readable errors, the shell list starting with the login shell, and a terminal whose descriptors are numbered above 1024.
 
-#### platform_ui — `st_test_platform_ui.exe` (8)
+#### platform_ui — `st_test_platform_ui.exe` (11)
 
-Windows command-line splitting for second instances, local files (`platform/ui/LocalFs`: paths, listings, file operations, long paths, "This PC", folder watcher, the local:* bridge handlers), and drag & drop of local files (`platform/ui/DragDrop`): the shell data object. *Kind: integration (Windows shell, file system).* Source: [native/tests/platform/win/ui](../native/tests/platform/win/ui).
+Second instances (command-line splitting; the window of the same data folder, and the key in the forwarded message), local files (`platform/ui/LocalFs`: paths, listings, file operations, long paths, "This PC", folder watcher, the local:* bridge handlers), and drag & drop of local files (`platform/ui/DragDrop`): the shell data object. *Kind: integration (Windows shell, file system).* Source: [native/tests/platform/win/ui](../native/tests/platform/win/ui).
 
 | Test case | Tags | Needs (skipped without) | File |
 |---|---|---|---|
 | cli: splitCommandLine follows Windows quoting rules | `[app][cli]` |  | `cli_win_tests.cpp` |
+| instance: a second start finds the window of its own data folder only | `[app][instance]` | two marked windows and an unmarked one (1.1.0): each key finds its own; the unmarked one only as the fallback; unmarked windows are not found | `instance_win_tests.cpp` |
+| instance: the forwarded command line carries its data folder's key | `[app][instance]` | another key, the old format without a key, an empty or partial key are refused | `instance_win_tests.cpp` |
 | dnd: shell data object for local files | `[dnd]` |  | `dnd_win_tests.cpp` |
 | localfs: path normalisation | `[localfs]` |  | `localfs_win_tests.cpp` |
 | localfs: list, stat and file operations | `[localfs]` |  | `localfs_win_tests.cpp` |
@@ -366,8 +391,9 @@ Windows command-line splitting for second instances, local files (`platform/ui/L
 | localfs: This PC lists known folders and drives | `[localfs]` |  | `localfs_win_tests.cpp` |
 | localfs: folder watcher reports changes, debounced | `[localfs]` |  | `localfs_win_tests.cpp` |
 | localfs: bridge handlers | `[localfs]` |  | `localfs_win_tests.cpp` |
+| fonts: the installed families, with the monospace ones marked | `[platform][fonts]` | sorted, each once; Consolas monospace, Arial not (macOS: Menlo / Helvetica) | `common/ui/fonts_tests.cpp` |
 
-#### platform_ui on macOS — `st_test_platform_ui` (9)
+#### platform_ui on macOS — `st_test_platform_ui` (10)
 
 Local files (`platform/ui/LocalFs`, `LocalFsMac.mm`): paths with `~`, listings (dot files and Finder's hidden flag,
 links described by their targets, locked files), rename never onto an existing item but with a change of letter case,
@@ -387,8 +413,9 @@ found by name; dragging itself needs a mouse and is checked by hand. *Kind: inte
 | localfs: the watched folder itself goes away | `[localfs]` |  | `localfs_mac_tests.cpp` |
 | localfs: bridge handlers | `[localfs]` |  | `localfs_mac_tests.cpp` |
 | dnd (macOS): dropped files are found by the page's names | `[dnd]` |  | `dnd_mac_tests.cpp` |
+| fonts: the installed families, with the monospace ones marked | `[platform][fonts]` |  | `common/ui/fonts_tests.cpp` |
 
-#### putty — `st_test_putty.exe` (12)
+#### putty — `st_test_putty.exe` (13)
 
 PuTTY import/export (registry names, settings mapping, `.reg` files, host keys, the settings files of PuTTY for Unix / macOS) and the `~/.ssh/config` (with macOS's `UseKeychain` and `IgnoreUnknown`) and `known_hosts` importers. *Kind: unit.* Source: [native/tests/putty](../native/tests/putty).
 
@@ -404,10 +431,46 @@ PuTTY import/export (registry names, settings mapping, `.reg` files, host keys, 
 | putty: the settings files of PuTTY for Unix / macOS | `[putty][unix]` |  | `putty_tests.cpp` |
 | ssh config: hosts, wildcards, jump hosts and forwards | `[importers][sshconfig]` |  | `putty_tests.cpp` |
 | ssh config: macOS's Keychain options and IgnoreUnknown give no warnings | `[importers][sshconfig]` |  | `putty_tests.cpp` |
+| ssh config: +ssh-rsa turns on "Allow old SHA-1 RSA" | `[importers][sshconfig][sha1rsa]` | `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms` and the older `PubkeyAcceptedKeyTypes`; the defaults stay; `+ssh-rsa,ssh-dss` warns about ssh-dss; a full list keeps its own order; `-ssh-rsa` leaves it off | `putty_tests.cpp` |
 | known_hosts: plain, bracketed and hashed entries | `[importers][knownhosts]` |  | `putty_tests.cpp` |
 | putty: real registry smoke test (read-only, counts only) | `[.registry]` | hidden: runs only when its tag is given | `putty_tests.cpp` |
 
-#### session — `st_test_session.exe` (29)
+#### s3 — `st_test_s3.exe` (62)
+
+S3 storage, against [native/tests/s3/TestS3Server.h](../native/tests/s3/TestS3Server.h), a fake S3 service on
+`TestHttpServer`. The fake checks every request's signature against what the client really sent, can inject a fault on
+any request, and counts open multipart uploads and the most requests served at once. *Kind: unit + integration (fake
+S3 server).* Source: [native/tests/s3](../native/tests/s3).
+
+It covers:
+- AWS Signature Version 4 against the worked examples of the S3 documentation and the cases of AWS's SigV4 test suite
+  that apply to S3;
+- the XML reader and the `~/.aws` files;
+- every sign-in method;
+- the HTTP client (WinHTTP / NSURLSession): streaming, cancel, timeouts, and certificate pinning with nothing sent to a
+  refused server;
+- the S3 client and `S3Fs`;
+- S3 sessions end to end, through `SessionManager` and `SftpService`.
+
+| Test case | File |
+|---|---|
+| crypto: HMAC-SHA-256 and HMAC-SHA-1 (RFC 4231 / RFC 2202 test case 2) | `sigv4_tests.cpp` |
+| sigv4: dates and encoding; GET object, PUT object with a signed payload, GET bucket lifecycle and list objects, presigned URL (the documentation's examples); session tokens, anonymous requests, other services | `sigv4_tests.cpp` |
+| sigv4: AWS's SigV4 test suite (from awslabs/aws-c-auth), 30 cases signed both with an Authorization header and as a presigned query: canonical request, string to sign and signature of each. Header keys, values, order, duplicates, trimming and folded lines; unreserved and UTF-8 paths and queries; query order; unnormalised paths (`//`, `/./`, `..`); POST with form bodies; session tokens. Left out: the path normalisation cases (S3 signs the path as sent) and a token added after signing | `sigv4_suite_tests.cpp` |
+| xml: an S3 ListObjectsV2 answer; namespaces, empty elements, CDATA, BOM; an error document; malformed documents are refused (depth, size, entities); escaping | `xml_tests.cpp` |
+| aws config: sections, comments, nested settings, warnings; the credentials file wins over config, key by key | `awsconfig_tests.cpp` |
+| http: URLs; requests, headers, bodies, keep-alive; redirects are not followed; errors; a dropped connection, a short body and a stalled answer fail, cancel is quick; parallel requests; close aborts running requests; certificates (untrusted refused, probed, pinned; a wrong pin refuses before the request is written) | `http_tests.cpp` |
+| s3 client: buckets, objects, metadata, listings (pages; keys with spaces, `+`, `&`, `<`, non-ASCII); If-Match and ranges past the end; readable errors; multipart (list parts, abort); copies keep metadata and storage class; part copies; batch delete in 1000s with per-key errors; a bucket in another region is followed; retries on throttling, server errors and dropped connections (none on client errors, at most 5); expired credentials refreshed once; presigned links; anonymous access; https with a pinned certificate | `s3client_tests.cpp` |
+| credentials: the environment; static profiles, and errors for what is missing or unsupported; assume role through `source_profile` chains (loops caught), external id, MFA, `credential_source = Environment`; refreshed 5 minutes before they expire; `credential_process` (a real shell, a timeout, nothing printed); IAM Identity Center with the token cache (expired, revoked, a missing `sso-session`) | `credentials_tests.cpp` |
+| s3fs: buckets at the root, folders, stat, capabilities; a session bucket is the root and the start folder home; rename and move of files and folders, inside and between buckets; removing a tree in batches | `s3fs_tests.cpp` |
+| s3fs: a folder to show is one listing with the upload times, no request per file; synchronize, transfers and stat get the original times (one `HEAD` per file) | `s3fs_tests.cpp` |
+| s3fs: an upload stopped while parts are in flight (the server holds them) is aborted on the server, by `abort()` and by `cancel()`; a cancelled upload is aborted also when a part had failed before | `s3fs_tests.cpp` |
+| s3fs: downloads in parallel 8 MB ranges, in order, resumed from an offset; a dropped range is continued; a file changed meanwhile fails (If-Match) | `s3fs_tests.cpp` |
+| s3fs: small uploads are one PUT with the file's time, big ones multipart in parallel; a failed multipart upload continues on the next try (only the missing parts); a cancelled one is aborted and the old object kept; memory stays within the parts in flight (96 MB down and up, 8 MB parts, 4 at once); presigned links | `s3fs_tests.cpp` |
+| s3 session: the secret is asked, saved, and the file manager works through the transfer engine; a wrong secret is asked again; a session bucket is checked; an untrusted certificate is asked about first (only an unsigned probe went out), then remembered in Known hosts, or rejected; sign-in errors are readable | `s3service_tests.cpp` |
+| s3 session, access keys from a login in Credentials (`[vault]`): a stored login signs in without a prompt and wins over the session's own key and saved secret, also for a second session, and a new secret in the login is what the next connection uses; "ask every time" and "none" ask with no "save" and save nothing; a wrong stored secret is asked again and the login is not changed; a wrong access key ID says so; a deleted login falls back to the session's own access key, as SSH does (its saved secret, or asked and saved); `-pw` wins over the stored secret; locked Credentials ask for the master password (wrong one asked again, already unlocked, cancelled, not needed for "ask every time") | `s3service_tests.cpp` |
+
+#### session — `st_test_session.exe` (30)
 
 Charset decoding/encoding, session logging, the session manager (ordering, batching, prompts, event log, bridge handlers). *Kind: unit (fake transports).* Source: [native/tests/session](../native/tests/session).
 
@@ -441,9 +504,10 @@ Charset decoding/encoding, session logging, the session manager (ordering, batch
 | session manager: validation and duplicate connection ids | `[manager]` |  | `sessionmanager_tests.cpp` |
 | session manager: start failure and saved session touch | `[manager]` |  | `sessionmanager_tests.cpp` |
 | session manager: closeAll tears everything down | `[manager]` |  | `sessionmanager_tests.cpp` |
+| session manager: a page reset closes every connection and sends nothing more about them | `[manager][reload]` | a waiting prompt is withdrawn without `prompts:onCancel`; late output, log lines and the close reach no page; the new page's connections as before | `sessionmanager_tests.cpp` |
 | session manager: bridge handlers | `[manager]` |  | `sessionmanager_tests.cpp` |
 
-#### sftp — `st_test_sftp.exe` (24)
+#### sftp — `st_test_sftp.exe` (31)
 
 File manager backend over SFTP and SCP: browsing, transfers, conflicts, resume, move, find, synchronize, edit. *Kind: integration (test SSH server).* Source: [native/tests/sftp](../native/tests/sftp).
 
@@ -452,6 +516,8 @@ File manager backend over SFTP and SCP: browsing, transfers, conflicts, resume, 
 | edit: saved changes are uploaded | `[edit]` |  | `edit_tests.cpp` |
 | edit: missing files fail cleanly | `[edit]` |  | `edit_tests.cpp` |
 | edit: the temp folder for opened files falls back when the system's is missing | `[edit]` |  | `edit_tests.cpp` |
+| edit: a page reset ends the file sessions without a word to the new page | `[edit][reload]` | a watched edit is no longer uploaded, a download waiting at a conflict goes nowhere, no "cancelled" or "closed" event; the old file session is gone | `edit_tests.cpp` |
+| edit: closing a file session the normal way still reports its edits and transfers | `[edit][reload]` | the edit's "closed", the transfer's "cancelled" | `edit_tests.cpp` |
 | find: glob matching | `[find]` |  | `findsync_tests.cpp` |
 | find: recursive search over SFTP | `[find]` |  | `findsync_tests.cpp` |
 | sync: filters and comparison rules | `[sync]` |  | `findsync_tests.cpp` |
@@ -467,16 +533,21 @@ File manager backend over SFTP and SCP: browsing, transfers, conflicts, resume, 
 | transfer: names that differ only in letter case | `[sftp][transfer]` |  | `transfer_tests.cpp` |
 | transfer: conflict decisions | `[sftp][transfer]` |  | `transfer_tests.cpp` |
 | transfer: download conflicts | `[sftp][transfer]` |  | `transfer_tests.cpp` |
-| transfer: resume | `[sftp][transfer]` |  | `transfer_tests.cpp` |
+| transfer: resume (a partial file continues only when its record matches the remote file; changed, another file, a broken or missing record: starts over; no record left after finishing or cancelling) | `[sftp][transfer]` |  | `transfer_tests.cpp` |
+| tree limits: endless nesting stops every walk with a message; a deep real tree still works | `[sftp][tree][limits]` |  | `tree_walk_tests.cpp` |
+| tree walks: links to folders are followed unless they lead back; links to files copy the file | `[sftp][tree][links]` |  | `tree_walk_tests.cpp` |
+| tree walks: the executable bit (the bits arrive on macOS, setuid never; uploads from Windows 0644) | `[sftp][tree][mode]` |  | `tree_walk_tests.cpp` |
+| tree walks: local links to folders are followed on upload unless they lead back (Windows: junctions) | `[sftp][tree][links]` |  | `tree_walk_tests.cpp` |
 | transfer: move | `[sftp][transfer]` |  | `transfer_tests.cpp` |
 | transfer: uploads merge into existing folders | `[sftp][transfer]` |  | `transfer_tests.cpp` |
 | transfer: folder transfers report the listing before copying | `[sftp][transfer]` |  | `transfer_tests.cpp` |
 | transfer: folder uploads can leave out macOS Finder's files | `[sftp][transfer]` |  | `transfer_tests.cpp` |
 | transfer: upload as / download as give the one item a new name | `[sftp][transfer]` | also moved under a new name (the source goes), and a move skipped at a conflict keeps the source | `transfer_tests.cpp` |
+| transfer: start and end times of a transfer | `[sftp][transfer]` | a finished one has both, in order; one cancelled while it ran too | `transfer_tests.cpp` |
 
-#### ssh — `st_test_ssh.exe` (25)
+#### ssh — `st_test_ssh.exe` (40)
 
-SSH transport end to end: every login method, host-key prompts, PTY, signals, port forwarding (including backpressure: bounded buffers, no busy loop, nothing lost when the far end closes), X11 forwarding (display names, Xauthority files, the cookie gate, and a forwarded X client reaching a local X server with the real cookie), jump hosts, Pageant and `ssh-agent`. *Kind: integration (test SSH server).* Source: [native/tests/ssh](../native/tests/ssh).
+SSH transport end to end: every login method, host-key prompts (a changed key holds back the saved password, forwarding and tunnels), PTY, signals, port forwarding (including backpressure: bounded buffers, no busy loop, nothing lost when the far end closes), X11 forwarding (display names, Xauthority files, the cookie gate, and a forwarded X client reaching a local X server with the real cookie), jump hosts, Pageant and `ssh-agent`. *Kind: integration (test SSH server).* Source: [native/tests/ssh](../native/tests/ssh).
 
 | Test case | Tags | Needs (skipped without) | File |
 |---|---|---|---|
@@ -485,7 +556,12 @@ SSH transport end to end: every login method, host-key prompts, PTY, signals, po
 | ssh: changed host key is reported as a mismatch and can be rejected | `[ssh]` |  | `ssh_tests.cpp` |
 | ssh: keyboard-interactive with several prompts | `[ssh]` |  | `ssh_tests.cpp` |
 | ssh: public key authentication from an OpenSSH key file | `[ssh]` |  | `ssh_tests.cpp` |
-| ssh: encrypted key asks for the passphrase | `[ssh]` |  | `ssh_tests.cpp` |
+| ssh: a key from Credentials: stored, linked file, gone | `[ssh][vault]` | login with a stored key and a linked file; a deleted key is refused with a message, no fallback to the session's own path | `ssh_tests.cpp` |
+| ssh: a login from Credentials replaces the session's user and sign-in | `[ssh][vault]` | the login's user and stored password are used, nothing is saved to the session; "ask" prompts without offering to save; a deleted login falls back to the session's own settings with a message | `ssh_tests.cpp` |
+| ssh: a login with a key from Credentials and no password | `[ssh][vault]` | the login's key signs in; no password is tried | `ssh_tests.cpp` |
+| ssh: encrypted key asks for the passphrase | `[ssh]` | a wrong passphrase asks again; a key file of the session's own is not offered "Remember for this key" | `ssh_tests.cpp` |
+| ssh: locked Credentials ask for the master password | `[ssh][vault][master]` | a login's sealed password: "Unlock Credentials" asked, a wrong one asks again with a message, the right one unlocks and signs in without a password prompt; already unlocked: no prompt; cancelled: the connection stops and Credentials stay locked | `ssh_tests.cpp` |
+| ssh: a remembered passphrase of a key from Credentials | `[ssh][vault]` | "Remember for this key" saves it once the key opens (not when unticked); a remembered one is used without asking; one that no longer opens the key is forgotten and asked again with a message | `ssh_tests.cpp` |
 | ssh: saved password is used without prompting, wrong password retries | `[ssh]` |  | `ssh_tests.cpp` |
 | ssh: resize, environment and terminal type | `[ssh]` |  | `ssh_tests.cpp` |
 | ssh: remote command and signals | `[ssh]` |  | `ssh_tests.cpp` |
@@ -502,11 +578,21 @@ SSH transport end to end: every login method, host-key prompts, PTY, signals, po
 | ssh: authentication through Pageant (agent) | `[ssh][agent]` | a Pageant instance is already running, not touching it, PuTTY `pageant.exe` | `ssh_tests.cpp` |
 | ssh: authentication through ssh-agent (SSH_AUTH_SOCK) | `[ssh][agent]` | not Windows; OpenSSH `ssh-agent`, `ssh-add` | `ssh_tests.cpp` |
 | ssh: X11 forwarding checks the cookie and hands the X server the real one | `[ssh][x11]` |  | `ssh_tests.cpp` |
+| ssh: after a changed host key: no saved password, no forwarding, tunnels when asked for | `[ssh][hostkey]` | accepted once and saved: the password is asked (saying why), no agent / X11 request, no tunnel until "tunnels:open", then local and remote tunnels work; the next connection: asked again (once) or as before (saved) | `ssh_tests.cpp` |
+| ssh: after a changed host key the one-time password is not sent either (keyboard-interactive) | `[ssh][hostkey]` |  | `ssh_tests.cpp` |
+| ssh: a known or new host key keeps the saved password, forwarding and tunnels | `[ssh][hostkey]` |  | `ssh_tests.cpp` |
+| ssh: a SOCKS request longer than the limit is closed | `[ssh][forward][socks]` | an endless SOCKS4 user id: a short one waits, past 1 KiB closed, nothing forwarded | `ssh_tests.cpp` |
+| ssh: a SOCKS client that does not finish its request in time is closed | `[ssh][forward][socks]` | silent, and greeted only (a short test deadline) | `ssh_tests.cpp` |
+| ssh: SOCKS4, SOCKS4a and SOCKS5 requests still work, also slow ones and data right behind them | `[ssh][forward][socks]` | byte by byte; 3 KiB of data right behind the request is forwarded | `ssh_tests.cpp` |
+| ssh: an old server with only an ssh-rsa host key | `[ssh][sha1rsa]` | `TestSshServerOptions::onlySha1Rsa` plays OpenSSH before 7.2. Off: fails with the hint (libssh's own words in the log), nothing sent; on: connects with a password; a host key list of the user's own decides by itself | `ssh_tests.cpp` |
+| ssh: an old server that takes only SHA-1 signatures from an RSA key | `[ssh][sha1rsa]` | off (the host key allowed by hand): the key is refused with the hint, also in the terminal; on: signed in with the RSA key | `ssh_tests.cpp` |
+| ssh: a current server keeps SHA-2 with the switch on, and RSA keys still work with it off | `[ssh][sha1rsa]` |  | `ssh_tests.cpp` |
+| ssh: the lists for "Allow old SHA-1 RSA" | `[ssh][sha1rsa]` | `ssh-rsa` not in the defaults, last in the accepted key types (SHA-2 first); which libssh errors give the hint | `ssh_tests.cpp` |
 | x11: display names | `[ssh][x11]` |  | `x11_tests.cpp` |
 | x11: the real cookie from an Xauthority file | `[ssh][x11]` |  | `x11_tests.cpp` |
 | x11: the cookie gate | `[ssh][x11]` |  | `x11_tests.cpp` |
 
-#### store — `st_test_store.exe` (25)
+#### store — `st_test_store.exe` (30)
 
 Persistent data: atomic files, DPAPI credentials, known hosts, sessions, folders, settings, UI state, corrupt-file recovery. *Kind: unit (temp folders).* Source: [native/tests/store](../native/tests/store).
 
@@ -537,6 +623,11 @@ Persistent data: atomic files, DPAPI credentials, known hosts, sessions, folders
 | store: corrupt files are backed up and replaced by defaults | `[store][corrupt]` |  | `store_tests.cpp` |
 | store: bare array sessions file (legacy shape) is accepted | `[store][corrupt]` |  | `store_tests.cpp` |
 | store: concurrent writers smoke test | `[store][concurrency]` |  | `store_tests.cpp` |
+| vault: keys of Credentials (linked files and stored text) | `[store][vault]` | add, list sorted, unique names, rename, persistence, the secret only encrypted in credentials.json, remove deletes the secret, corrupt file | `store_tests.cpp` |
+| vault: export and import (one sealed file, ids kept, merged) | `[store][vault][export]` | a short file password refused; secrets counted (a stored key's text always, passwords and passphrases when chosen); nothing readable in the file, not even names; on another store with a master password: a wrong password and a foreign file refused, locked refused with nothing half done, then imported with ids kept, a taken name renamed "(2)", sealed with that store's master password; a second import skips everything; without secrets a stored-password login asks | `store_tests.cpp` |
+| vault: master password (set, lock, unlock, wrong, change, remove, reset) | `[store][vault][master]` | at least 8 characters; every secret sealed ("mp1:", no plain text) and a session's own password untouched; locked: secrets refused (VaultLocked), lists and linked keys still work; wrong password; locked again after a restart; change (the old one stops working), remove (plain again, no record), reset (stored keys and every secret gone, linked keys and logins stay, a stored password becomes "ask") | `store_tests.cpp` |
+| vault: remembered key passphrases (per key, forgotten with the key) | `[store][vault]` | remember / forget (change events only when something changed), the flag in list / get / rename, only encrypted in credentials.json (vault.json does not record it), deleting the key forgets it | `store_tests.cpp` |
+| vault: logins (user name, password stored / asked / none, key, agent) | `[store][vault]` | add (a stored password is required, names unique, name and user required), the password only encrypted, edit keeps / removes / requires the stored password, persistence, remove deletes the secret | `store_tests.cpp` |
 
 #### support — `st_test_support.exe` (8)
 
@@ -553,7 +644,7 @@ Self-tests of the fake servers, validated with independent clients (`plink`, `ps
 | TestSshServer serves SFTP to psftp | `[support][plink]` | PuTTY `psftp` | `support_tests.cpp` |
 | TestSshServer honours local forwarding from plink | `[support][plink]` | PuTTY `plink` | `support_tests.cpp` |
 
-### UI unit tests (142 tests)
+### UI unit tests (266 tests)
 
 #### `actions.test.ts` (7)
 
@@ -673,6 +764,26 @@ Saving and restoring open tabs, including file manager tabs, snapshots from olde
 | workspace persistence of names | "Keep tab and pane names" off: the tabs come back with automatic titles, the snapshot keeps the names |
 | workspace persistence of names | tab and pane names come back after a restart |
 
+#### `restoreAtStart.test.ts` (9)
+
+The tabs at start: after a reload the old page's tabs come back from the host's memory (also with "Restore tabs on startup" off, not the saved ones) and connect again, with a notice; a normal start as before; the workspace goes to the host's memory on every structural change, to disk only when restoring is on. Source: [ui/src/store/restoreAtStart.test.ts](../ui/src/store/restoreAtStart.test.ts).
+
+#### `session/sha1Rsa.test.ts` (2)
+
+"Allow old SHA-1 RSA": off for new sessions and for sessions saved before it existed; kept through a save and a load
+and from the Default Settings template. Source:
+[ui/src/components/dialogs/session/sha1Rsa.test.ts](../ui/src/components/dialogs/session/sha1Rsa.test.ts).
+
+#### `updates.test.ts` (13)
+
+The version check: versions compare as numbers; a check is due once a day (also after the clock went back); the
+notice only for a newer version that is not skipped or put off; only the project's release pages open; Homebrew's
+upgrade command. In the app (fake timers, the bridge mocked): the first check 5 s after start and none more that day;
+a window left open asks again after a day; a check earlier today offers what it found without asking; the setting off
+means no request but "Check now" asks; a Store package or `--no-update-check` never asks; "Remind me tomorrow" and
+"Check now"; "Skip this version" and the next version; a failed check keeps what was known and counts as the day's
+check. Source: [ui/src/store/updates.test.ts](../ui/src/store/updates.test.ts).
+
 #### `skipMacFiles.test.ts` (3), `reportedFolder.test.ts` (2), `quickconnect/local.test.ts` (3)
 
 The ".DS_Store and ._ files" default (on for macOS, off for Windows, saved values kept); the folder a local shell reports (OSC 7 / OSC 9;9) turned into a path of this system; quick connect's `local:` targets (a shell by id or name, else a command line). The rename tests are in `workspace.test.ts` (tab and pane names, duplicate keeps them), `workspacePersist.test.ts` (names after a restart) and `macos.test.ts` (the shortcut and the File menu entry).
@@ -730,6 +841,18 @@ PuTTY keyboard modes: which escape sequence each key sends for every function-ke
 | PuTTY local actions | Ctrl+Break sends the break special, Pause sends ^Z |
 | PuTTY local actions | ordinary keys are left to xterm.js |
 
+#### `canvasFont.test.ts` (5)
+
+Whether the WebGL renderer can draw the terminal font: a canvas and a page element measure the same text in the font list, and different widths (a font the user installed, which WKWebView on macOS doesn't give canvases) send the pane to the DOM renderer. Source: [ui/src/terminal/canvasFont.test.ts](../ui/src/terminal/canvasFont.test.ts).
+
+| Test |
+|---|
+| widths within half a pixel match |
+| a font the canvas and the page both draw is drawable |
+| a font only the page finds is not (a user-installed font in WKWebView) |
+| measures the font list at a fixed size and remembers the answer per list |
+| without a canvas or a page it leaves the renderer alone and asks again later |
+
 #### `themes.test.ts` (5)
 
 Built-in app themes and terminal schemes: every colour present and valid, unique ids, SSHTermaq Neon as the default (with its terminal scheme and readable contrast), "system" and unknown-theme fallback. Source: [ui/src/theme/themes.test.ts](../ui/src/theme/themes.test.ts).
@@ -779,7 +902,52 @@ The UI's own errors in the app log (`app:log`): how errors are described, repeat
 | reportError | stops after 50 reports |
 | reportError | reports uncaught errors and unhandled rejections from the window |
 
-### UI browser tests (73 tests, each run as `windows` and `macos`; the two marked macOS only skip in the Windows layout)
+#### `transferTimes.test.ts` (8), `fonts.test.ts` (7), `vaultModel.test.ts` (10), `store/vault.test.ts` (4)
+
+What a finished transfer shows ("Done · 3,000 files · 23 MB in 41 s", "Failed after 12 s", the tooltip with the average
+speed and the clock times, the queue's "All done · … in …"; without times as before), and the font picker's lists
+(installed monospace fonts, missing suggestions greyed with a download page, other installed fonts; the note for a
+chosen font that is not installed); Credentials: the sessions and logins that use a key, the sessions that use a
+login (S3 sessions that take their access key from it too), how a login signs in ("password stored · key work-laptop · agent", "key missing"), unique names; when the host
+answers "Credentials are locked", one unlock dialog (shared by requests at the same time) and the call once more,
+cancelled: the error stands, other errors never ask; what an import says ("Added 2 keys and 1 login (3 secrets).",
+"Already here, left as they are: …", "Renamed, the name was taken: …", "Nothing new: …"). Sources: [ui/src/components/files/transferTimes.test.ts](../ui/src/components/files/transferTimes.test.ts),
+[ui/src/components/dialogs/common/fonts.test.ts](../ui/src/components/dialogs/common/fonts.test.ts),
+[ui/src/components/dialogs/credentials/vaultModel.test.ts](../ui/src/components/dialogs/credentials/vaultModel.test.ts),
+[ui/src/store/vault.test.ts](../ui/src/store/vault.test.ts).
+
+#### `session/sessionModel.test.ts` (47), `linkQuestion.test.ts` (3), `import/importModel.test.ts` (3)
+
+Host names: every entry of [native/tests/fixtures/host-names.json](../native/tests/fixtures/host-names.json) through
+`isValidHost`, the same file the native `isValidHostName` is tested with (one test per entry). The question before a
+clicked link connects ("Open an SSH connection to deploy@host:22?", SFTP / SCP with the folder, the local proxy
+command it would run first). Imported sessions that run a command on this computer: a local proxy command or a local
+terminal's command line (not a remote command, not another proxy type), rows from a file start unticked, "1 of the 3
+selected sessions runs a command on this computer". Finished transfers also count links to folders that were not
+followed (in `transferTimes.test.ts`). Sources: [ui/src/components/dialogs/session/sessionModel.test.ts](../ui/src/components/dialogs/session/sessionModel.test.ts),
+[ui/src/components/dialogs/linkQuestion.test.ts](../ui/src/components/dialogs/linkQuestion.test.ts),
+[ui/src/components/dialogs/import/importModel.test.ts](../ui/src/components/dialogs/import/importModel.test.ts).
+
+#### `session/s3Model.test.ts` (6), and the S3 cases of `parse.test.ts` and `linkQuestion.test.ts`
+
+What they check:
+- **The session editor:** an S3 session shows only the Session and S3 sections. The endpoint, bucket, region, part
+  size and proxy are checked, and plain HTTP gets a warning. Also bucket names, the names of unnamed sessions, and
+  service presets that fill in the endpoint and region only while those are untouched.
+- **"Copy link…":** the expiry must be between 1 minute and 7 days.
+- **Quick connect:** `s3://bucket/folder`, and `bucket/folder` with the S3 chip, both become an AWS session that signs
+  in with the default profile.
+- **Links:** the question before an `s3://` link opens.
+
+Source: [ui/src/components/dialogs/session/s3Model.test.ts](../ui/src/components/dialogs/session/s3Model.test.ts).
+
+#### `files/s3Uri.test.ts` (4)
+
+"Copy s3:// path": without a bucket in the session the path's first part is the bucket (the list of buckets has
+none); with one the paths are inside it; folders end with "/" (not doubled); keys keep spaces, `+`, `&` and non-ASCII
+as they are. Source: [ui/src/components/files/s3Uri.test.ts](../ui/src/components/files/s3Uri.test.ts).
+
+### UI browser tests (113 tests, each run as `windows` and `macos`; the two marked macOS only skip in the Windows layout)
 
 Source: [ui/e2e](../ui/e2e).
 
@@ -847,7 +1015,11 @@ Source: [ui/e2e](../ui/e2e).
 | `import.spec.ts` | existing sessions at the top level: marked, and replaced when chosen |
 | `import.spec.ts` | OpenSSH config into a folder of its own, with the notes of a host; "Import more" |
 | `import.spec.ts` | a .reg file and a JSON backup show their previews |
+| `import.spec.ts` | sessions that run a command on this computer: marked, the command shown, from a file unticked (from this computer's PuTTY ticked), counted above Import |
 | `import.spec.ts` | a session exports to a PuTTY .reg file and to JSON |
+| `links.spec.ts` | a link asks before it connects and shows the proxy command; cancelling opens nothing |
+| `links.spec.ts` | a plain command line connects without asking |
+| `links.spec.ts` | "Don't ask again" turns the question off, and the setting turns it back on |
 | `keygen.spec.ts` | generates an Ed25519 key: public key, fingerprint, and a warning without a passphrase |
 | `keygen.spec.ts` | RSA offers key sizes, ECDSA curves |
 | `keygen.spec.ts` | the passphrase must be confirmed and match |
@@ -858,6 +1030,43 @@ Source: [ui/e2e](../ui/e2e).
 | `settings.spec.ts` | switches are saved (copy on select, restore tabs enabling "Keep tab and pane names", confirm before deleting) |
 | `settings.spec.ts` | rows only one system has (Option as Meta on macOS; the Mica / Acrylic backdrop is hidden on both while it is off) |
 | `settings.spec.ts` | a new key binding works at once; "Reset to default" brings the old one back |
+| `settings.spec.ts` | the font picker: installed monospace fonts first, missing suggestions greyed (not pickable, "Get it"), a note for a missing font |
+| `credentials.spec.ts` | the page lists stored and linked keys; copy the public key, rename (unique names), delete |
+| `credentials.spec.ts` | pasting: junk and public keys refused; a private key shown, named from its comment, added |
+| `credentials.spec.ts` | linking a key file keeps only its path |
+| `credentials.spec.ts` | a session uses a key from Credentials; the page counts it and the delete question names it (and the login that uses it) |
+| `credentials.spec.ts` | "Paste key…" in the session editor stores the key under its name and selects it |
+| `credentials.spec.ts` | the key generator saves a new key to Credentials |
+| `credentials-logins.spec.ts` | the page lists logins and how they sign in; new (taken name, no way to sign in, a stored password needed), edit keeps the password, duplicate, delete |
+| `credentials-logins.spec.ts` | a session signs in with a saved login: the key, agent and password settings step aside; the username hint; back to the session's settings; the key's delete question names the login |
+| `credentials-logins.spec.ts` | "Use login" in the sidebar for one session and for every SSH session of a folder; "This session's settings" clears it |
+| `credentials-logins.spec.ts` | long values stay in their columns: an S3 access key as a login's user and the "Passphrase remembered" badge are shown whole at the usual size, a long login name is cut short beside a full-size icon; in a narrow window they are cut short too, never into the next column, with the whole text as tooltip |
+| `credentials-passphrase.spec.ts` | "Forget passphrase" on the page; connecting with the key asks for it with "Remember for this key" (a wrong one asks again), ticked: remembered again; the key's delete question says the passphrase goes too |
+| `credentials-passphrase.spec.ts` | without "Remember for this key" every connection asks again |
+| `credentials-master.spec.ts` | set a master password (too short, the two differ, the warning), Lock now (badge, the page's notice); pasting a key while locked asks "Unlock Credentials" (a wrong one says so) and then adds it |
+| `credentials-master.spec.ts` | a connection whose login has a sealed password asks "Unlock Credentials" in the pane (wrong, then right) and connects; "Lock Credentials" in the command palette locks again |
+| `credentials-master.spec.ts` | change (a wrong current one is refused), remove, and reset when it is forgotten (counts what goes; the stored key goes, the linked key and the login stay, asking for its password) |
+| `credentials-export.spec.ts` | export (a short password, the two differ), the file written owner-only; a deleted login comes back from the file (a wrong password is refused), what was still here is left as it is; a second import adds nothing |
+| `credentials-export.spec.ts` | a cancelled save exports nothing; exported without secrets, a login that stored its password asks for it after import |
+| `credentials-export.spec.ts` | locked Credentials are unlocked first, then exported |
+| `s3.spec.ts` | a saved S3 session opens the buckets in a file manager tab (the S3 badge; no Permissions column or terminal button; the bucket list cannot be changed; folders inside a bucket work) |
+| `s3.spec.ts` | Copy link… makes a time-limited link (1 hour preselected, "Other…" up to 7 days, copied; folders have none) |
+| `s3.spec.ts` | Copy s3:// path gives the full path of a bucket, a folder (ending in "/"), a file, several at once and the current folder (none for the list of buckets); "Copy path" stays the pane's path; an SFTP file manager has no s3:// entries (`file-manager.spec.ts`) |
+| `s3.spec.ts` | the session editor has the S3 type with service presets (MinIO: plain HTTP warned), bucket checks and sign-in methods |
+| `s3.spec.ts` | the access key can come from a saved login in Credentials (chosen and saved, still chosen when opened again; Credentials counts the S3 session and its delete question names it; a deleted login is pointed out; back to "This session" clears it) |
+| `s3.spec.ts` | Quick connect opens s3://bucket/folder |
+| `hostkey.spec.ts` | a changed host key, connect once: the question says what stays off; the terminal says so; Special Commands > Open this session's tunnels, then it is gone from the list |
+| `hostkey.spec.ts` | a changed host key, cancel ends the connection |
+| `hostkey.spec.ts` | a known host connects as before: no question, no held tunnels |
+| `updates.spec.ts` | a newer release: the "Update" chip before the caption buttons (Windows) or after the traffic lights (macOS), its menu opens the release page; a dot on Settings, which opens at About, and on About |
+| `updates.spec.ts` | "Remind me tomorrow" hides it, also after a restart the same day (no new request); "Check now" brings it back |
+| `updates.spec.ts` | "Skip this version": gone; About still says it is out; a later version is offered |
+| `updates.spec.ts` | up to date: no chip; About says so; the setting off means no request at the next start |
+| `updates.spec.ts` | a failed check says why in About, and nothing shows in the title bar |
+| `updates.spec.ts` | Homebrew: the menu copies `brew upgrade --cask sshtermaq` |
+| `updates.spec.ts` | a Store package: no request, no chip, no Updates section |
+| `sha1rsa.spec.ts` | an old server (the mock's `old-rsa.example.test`): the banner says what to turn on; "Algorithm settings" opens the editor there; the switch shows the weak warning; saved, the session connects |
+| `sha1rsa.spec.ts` | other sessions: the switch is off and nothing is weak |
 
 ## 6. How to run the tests
 
@@ -939,18 +1148,54 @@ build\vs\Debug\st_testserver.exe --port 2222 --sftp off --exec-shell sh   # SCP-
 | `--sftp-root DIR` | folder served over SFTP and SCP |
 | `--authorized-keys FILE` | OpenSSH public keys accepted for key login |
 | `--banner TEXT` | pre-login banner |
-| `--host-key-type ed25519\|rsa\|ecdsa` | host key type |
+| `--host-key-type ed25519\|rsa\|ecdsa` | host key type (a new key at every start) |
+| `--host-key-file FILE` | the host key in `FILE` (an OpenSSH private key); a missing file is created with a new key, so a restarted server keeps its key |
 | `--sftp on\|off` | `off` refuses SFTP, so clients fall back to SCP |
 | `--exec-shell sh\|PATH` | run commands through a real shell; `sh` is Git for Windows' `sh.exe` (`git` works too) or `/bin/sh` on macOS |
+| `--only-sha1-rsa` | play a server older than OpenSSH 7.2: an RSA host key offered only as `ssh-rsa`, and only SHA-1 signatures accepted from RSA keys |
+
+The line `events` on its input prints what the server saw so far (`connect`, `auth:password:ok`, `auth:kbdint:ok`,
+`auth:publickey:ok`, `direct-tcpip:<host>:<port>`, `shell`, `disconnect`, ...), then a line `.`.
+
+### Fake S3 server for manual testing
+
+The fake S3 service of the `s3` tests also runs on its own, for trying S3 sessions without an account:
+
+```powershell
+build\vs\Debug\st_tests3server.exe --port 9555 --demo           # http://127.0.0.1:9555, key AKIDTEST / test-secret
+build\vs\Debug\st_tests3server.exe --port 9556 --tls --bucket a --bucket b   # https, a fresh self-signed certificate
+```
+
+It prints `LISTENING <endpoint> <certificate SHA-256 or ->` and runs until its input closes. Typing `keys` lists the
+objects; `stats` shows the requests with a bad signature and the open multipart uploads.
+
+| Option | Meaning |
+|---|---|
+| `--port N` | listen port |
+| `--tls` | HTTPS, with a fresh self-signed certificate |
+| `--key ID`, `--secret S` | the access key it accepts (default `AKIDTEST` / `test-secret`) |
+| `--anonymous` | also accept unsigned requests |
+| `--region R` | its region |
+| `--bucket NAME` | a bucket; repeatable, default `demo` |
+| `--demo` | fills the first bucket: `readme.txt`, `docs/guide.md`, `photos/a.jpg` and a 40 MB `big.bin` |
+
+In an S3 session use the service "MinIO", the endpoint above, access key `AKIDTEST` and secret `test-secret`.
 
 ## 7. End-to-end and visual checks
 
 Both scripts need the UI's `node_modules` (`npm ci`) and are run from the `ui` folder.
 
+### `check-mitigations.ps1`: exploit mitigations of a Windows build
+
+`scripts\windows\check-mitigations.ps1 <folder or files>` reads SSHTermaq.exe and ssh.dll with dumpbin and fails unless
+each has High Entropy VA, Dynamic base, NX, Control Flow Guard, CET compatibility and the 0x0A00 dependent load flag
+(1.2.0 review item 11.6). `build.ps1` runs it on the folder it assembles; by hand: `check-mitigations.ps1 build\vs\Debug`.
+
 ### `app.mjs`: the real app
 
 Starts the app with a new temporary data folder (your own sessions are never touched), runs an optional steps file,
-takes a screenshot and closes the app.
+takes a screenshot and closes the app. It passes `--no-update-check`, so the app never asks GitHub for a new version
+during a check; `--update-check` leaves the version check on.
 
 - **Windows:** `SSHTermaq.exe`; Playwright attaches to its WebView2 over the DevTools protocol, and the steps get
   Playwright's full `page`.
@@ -1003,6 +1248,13 @@ errors from the page are printed at the end. Playwright refuses to click a locat
 Playwright's and so Windows-only; on macOS find the element with CSS (`page.click(...)`, or `page.evaluate` to pick it
 by its text).
 
+A steps file can also restart the app and prepare its data folder:
+- `restart({ before, args })` (a helper, like `bridge`) ends the app and waits until it has exited, awaits `before()`
+  while it is not running (to change files in the data folder), starts it again on the same data folder with the extra
+  `args`, and resolves to the new `{ page, bridge }`. Use those from then on.
+- `export function prepare({ dataDir })` runs before the first start.
+- `export const options = { updateCheck: true }` is the same as `--update-check`.
+
 ### `checks/local-terminal.mjs`: local terminals in the real app (Windows and macOS)
 
 ```
@@ -1013,6 +1265,198 @@ The same steps on both systems (Debug build): the shell list (at least one, exac
 the default shell, `TERM_PROGRAM` / `COLORTERM`, non-ASCII text both ways, the window size and (macOS) `LANG` for
 bash-like shells, `exit` closes the tab, a second shell from the + menu, and on Windows a WSL distribution if there is one. Prints a `PASS` / `FAIL` line per check and
 exits non-zero on the first failure.
+
+### `checks/terminal-fonts.mjs`: terminal fonts with both renderers (Windows and macOS)
+
+```
+node scripts/app.mjs --steps scripts/checks/terminal-fonts.mjs --out ../artifacts/check.png
+```
+
+The same steps on both systems (Debug build, a PowerShell or POSIX default shell). For the system font (Menlo /
+Consolas) and the first Nerd Font installed (skipped if there is none; install one, such as CaskaydiaMono Nerd Font,
+to check it), with the Renderer setting on GPU (WebGL) and on DOM, it prints a line of text, powerline arrows, Nerd
+Font icons, box drawing and blocks in a local terminal. It checks automatically:
+- With the GPU setting, the pane uses WebGL exactly when a canvas draws the font as page text does. The script
+  measures this itself, apart from the app's own `canvasFont.ts`.
+- With the DOM setting, the pane uses DOM.
+- On Windows, a Nerd Font stays on WebGL.
+- When a font falls back to DOM, Settings › Terminal › Renderer says so.
+
+Prints `PASS` / `FAIL` lines and saves a screenshot per case, `check-fonts-<font>-<webgl|dom>.png`. **Look at them**:
+- Every case shows the font's own letters, joined box lines and the powerline arrows (xterm.js draws those itself).
+- The Nerd Font shows its icons as pictures with both settings, never boxes or blanks.
+- The system font shows boxes for the icons it doesn't have; that is expected.
+
+Expected results:
+
+| | System font, GPU | System font, DOM | Nerd Font, GPU | Nerd Font, DOM |
+|---|---|---|---|---|
+| macOS | WebGL | DOM | DOM, with the note in Settings | DOM |
+| Windows | WebGL | DOM | WebGL | DOM |
+
+### `checks/reload-and-second-start.mjs`: a reloaded window and two data folders (Windows)
+
+```
+node scripts/app.mjs --steps scripts/checks/reload-and-second-start.mjs --out ../artifacts/check.png
+```
+
+Needs the Debug build's `st_testserver.exe` (`build-debug.ps1 -All`). It starts the test server and quick-connects to
+it. Then it reloads the page and checks, from the server's own count, that the old connection closed and exactly one
+new one opened, that the tab came back (with "Restore tabs on startup" off, the default) and that the toast says so.
+Then it opens a second instance with another data folder (its window on top) and starts `SSHTermaq.exe --data-dir
+<the first one's> test@127.0.0.1:<port>`: the tab must open in the first window, not in the top one. Prints `PASS` /
+`FAIL` lines.
+
+### `checks/update-check.mjs`: the version check in the real app (Windows and macOS)
+
+```
+node scripts/app.mjs --steps scripts/checks/update-check.mjs --out ../artifacts/check.png
+```
+
+The version check's notice in the real app, with real restarts on one data folder. It never asks GitHub. Before
+each start, the data folder's `state.json` gets a check made just now that found 9.9.9, so no check is due. A check
+would put a `Version check` line in the app log, and the script reads that log before each restart. It checks:
+- the chip offers 9.9.9, and the sidebar's Settings button has a dot. The button opens Settings at About, which has
+  its own dot and the notice;
+- "Remind me tomorrow" hides the chip and the dot, also after a restart. About still names the version, which shows
+  the saved state was read;
+- "Skip this version" hides them, also after a restart. About says "You chose to skip this version." and has no Skip
+  button;
+- turning "Check for new versions" off hides the chip and both dots at once; turning it on brings them back;
+- started with `--no-update-check`: no chip and no dot. About says version checks are off for this run.
+
+Prints `PASS` / `FAIL` lines (about a minute, six starts) and saves `check-chip.png`, `check-about.png`,
+`check-check-off.png` and `check-no-update-check.png`. The chip's place next to the window buttons, and that clicking
+it doesn't drag the window, are still a look by hand. So are the release page in the browser, a real check against
+GitHub, the Store package, Homebrew and a proxy.
+
+### Checks against the test servers
+
+Two checks run the real app against the test servers of the Debug build (`st_testserver`, `st_tests3server`; Windows:
+`build-debug.ps1 -All`; macOS: `cmake --build --preset mac-arm64-debug` builds them too). They cover what neither the
+native tests nor the browser tests can reach: the real UI talking to the real backend through the real bridge,
+including the core bridge handlers, which have no tests of their own (section 8).
+
+Each check sets up its data through the bridge: keys, logins and sessions, the master password. The sign-ins go
+through the real UI: the check opens the session from the sidebar and answers the host key question, the password,
+passphrase and unlock cards in the page. The server itself reports what it saw, such as which sign-in method was used
+or which tunnel was opened. File transfers are driven through the bridge, as a file manager tab drives them, and
+compared byte for byte.
+
+Both print `PASS` / `FAIL` lines. They go on after a failure, exit non-zero at the end when one failed, and save a
+screenshot of each failure next to `--out`. They touch only temporary folders.
+[checks/lib/realApp.mjs](../ui/scripts/checks/lib/realApp.mjs) has the shared parts: the servers, a recorder of the
+bridge's events in the page, and DOM actions that work with both drivers (Playwright on Windows, `macApp.mjs` on
+macOS).
+
+#### `checks/ssh-credentials.mjs`: SSH, Credentials and the review fixes (Windows and macOS)
+
+```
+node scripts/app.mjs --steps scripts/checks/ssh-credentials.mjs --out ../artifacts/check.png
+```
+
+About 75 seconds. It covers:
+
+- **Credentials, keys:** a stored key; a passphrase-protected key (a wrong passphrase asks again; not ticked, nothing
+  is remembered; ticked, it is; Forget); a session's own key file (no Remember offered); a linked key file that goes
+  missing and comes back.
+- **Credentials, logins:** a stored password, which replaces the session's own user; "ask every time"; a key only; a
+  protected key; a jump host that signs in with a login, with a target behind it that uses a key.
+- **Deleted while in use:** a key and a login deleted while sessions use them.
+- **The master password:**
+  - asked at connect, and a wrong one asks again;
+  - locked again after a restart;
+  - a file manager tab while locked;
+  - change; removing it with the old password is refused; remove;
+  - Reset: the stored keys go, the linked file stays, a stored password becomes "ask".
+- **Export and import:**
+  - export with and without the stored passwords, with no readable key or password in the file;
+  - import into a master-password-protected Credentials: the sessions find their keys and logins again;
+  - a second import adds nothing;
+  - a name taken by another key is renamed;
+  - a wrong file password is refused.
+- **Old servers that only speak ssh-rsa** (`--only-sha1-rsa`):
+  - off: the banner says what to turn on, with the Algorithm settings button;
+  - on: signs in with a password, and with an RSA key from Credentials;
+  - on, against a current server: still connects.
+- **A changed host key:** the server restarts on its port with a new key. The changed-key question says what is held
+  back. "Connect once" asks for the password, with the reason, instead of sending the saved one. The terminal says the
+  tunnels stay off.
+- **A dynamic (SOCKS5) tunnel:** Node connects through it to an echo server.
+- **Links:** started with `ssh://…`, the app asks first, and Cancel opens nothing. A host with shell characters opens
+  nothing, and the app log says why.
+- **Transfers, through the backend:**
+  - a folder of three files, with its count, its times and the app log line;
+  - a cancelled download, which leaves nothing behind;
+  - a missing file, which fails;
+  - a download whose server is killed midway: it leaves its partial file and record. After the server restarts with
+    the same host key (`--host-key-file`), the next download continues the partial file. The check marks the
+    partial file's first bytes, so a resumed download is told apart from a new one.
+- **Windows only:** a crashed renderer (DevTools `Page.crash`).
+  - The app log has the failure, and the window reloads.
+  - On the server, the old connection ends and the restored tab signs in again.
+  - Playwright cannot use a crashed page any more, so this case reads the app log and the server, not the page.
+
+The jump host's target is on 127.0.0.1, which also shows that a jump host carries local addresses (they are its own).
+
+#### `checks/s3.mjs`: S3 sessions (Windows and macOS)
+
+```
+node scripts/app.mjs --steps scripts/checks/s3.mjs --out ../artifacts/check.png
+```
+
+About a minute. It covers:
+
+- **Through the backend:**
+  - a 100 MB upload in 8 MB parts and its download, compared by SHA-256;
+  - a folder uploaded, renamed and deleted (the server's keys show that all of it moved, then went);
+  - a presigned link fetched by Node without the app. Another key with the same signature gets 403.
+  - a login from Credentials, which wins over the session's own access key;
+  - a public bucket, read anonymously;
+  - a 256 MB upload cancelled midway, which leaves no multipart upload and no object;
+  - no request of the app with a bad signature. The server counts them; the one tampered link is the check's own.
+- **Through the UI:**
+  - **Self-signed certificate:** an https endpoint with one is asked about once, then remembered. A new certificate
+    on the same port is asked about as a changed one, and Cancel does not connect. The entry can be removed from the
+    known hosts.
+  - **Copy s3:// path:** a file, a folder (ending in `/`) and the current folder, read back from the clipboard. The
+    clipboard is put back as it was.
+  - **An s3:// link on the command line:** with `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
+    `AWS_ENDPOINT_URL_S3` pointing at the test server, it asks first, then opens the folder.
+
+Still checked by hand:
+- real services (AWS, B2, R2, ...), because the fake service was written from the S3 documentation and a real one can
+  differ;
+- AWS profiles with MFA or SSO;
+- proxies.
+
+#### `checks/s3-aws.mjs`: real AWS, anonymously (Windows and macOS; needs the internet)
+
+```
+node scripts/app.mjs --steps scripts/checks/s3-aws.mjs --out ../artifacts/check.png
+```
+
+The same S3 code meets AWS itself rather than our fake service. It uses public buckets of the AWS Open Data program,
+so no account or keys are needed. It only reads; nothing is written to AWS. It is a separate check because it needs
+the internet and AWS or the datasets can change. Run it before a release; it takes about 2 minutes and downloads
+about 25 MB.
+
+The check fetches its expected listings and files from AWS itself at run time, so it fails only when the app and AWS
+disagree. It covers:
+
+- **`noaa-ghcn-pds` (us-east-1):**
+  - the bucket's top is listed as AWS lists it, with its folders as folders;
+  - a file's size and time match what `HEAD` gives;
+  - two downloads, one in parallel 8 MB ranges, match what Node fetches itself (SHA-256);
+  - opened from the sidebar, the bucket lists in a file manager tab.
+- **`noaa-hrrr-bdp-pds`:** `hrrr.20230101/conus/`, about 4,400 files over 5 pages of AWS's listing, listed in full
+  and in under 20 s (about 2 s: the view is the listing alone, no request per file).
+- **`sentinel-cogs` (us-west-2):** opened with us-east-1 set, the app follows the bucket to its region.
+- **A bucket that does not exist:** a readable error.
+
+`AWS_ENDPOINT_URL` / `AWS_ENDPOINT_URL_S3` in the environment would send these sessions elsewhere; the check says so
+when they are set. Signed requests to AWS (an access key, profiles, MFA, SSO) still need an account and are checked by
+hand.
 
 ### `shot.mjs`: the UI in a browser, with the mock backend
 
@@ -1047,7 +1491,8 @@ complete at that point. A Node `DEP0190` deprecation warning at the start is har
 - **Native parts without tests:** the main window and WebView2 host (`platform/win/ui/HostWindowWin`; its policy, `app/HostController`, is tested), the core bridge handlers
   (`app/CoreHandlers`: sessions, settings, known hosts, window, ...), native file dialogs (`platform/ui/Dialogs`), the import
   bridge handlers (`importers/ImportHandlers`) and the serial port transport (needs hardware). The logic underneath
-  most of them (storage, importers) is tested.
+  most of them (storage, importers) is tested. The bridge handlers have no unit tests, but the checks against the test
+  servers (section 7) run them in the real app; those checks are run by hand.
 - **Serial ports with real hardware: never confirmed.** On Windows no serial session has been tested with a real
   COM port (USB adapter: FTDI, CP210x, CH340) at all; on macOS only through pseudo-terminals in the `platform` tests,
   never with an adapter. Whoever has an adapter: connect a serial session (line settings, typing both ways, Break)

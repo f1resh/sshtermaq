@@ -10,7 +10,8 @@ SSHTermaq (C++20; Windows: Win32 + WebView2; macOS: AppKit + WKWebView)
 │              core bridge handlers, CLI, embedded UI table, build info (the window, WebView2 host, WinMain,
 │              single instance and dialogs: platform/ui)
 ├─ bridge/     JSON message router  <── web view messages ──>  UI (React + xterm.js, ui/)
-├─ store/      sessions.json, settings.json, state.json, known_hosts.json, credentials.json (DPAPI)
+├─ store/      sessions.json, settings.json, state.json, known_hosts.json, credentials.json (DPAPI), vault.json
+│              (Credentials: keys as links or stored, encrypted, text)
 ├─ session/    SessionManager: connections, charset, local echo/edit (ldisc), session logging, prompts
 ├─ transport/  Telnet, Rlogin, Raw, Serial, Local (a shell in a pseudo-terminal)  (+ TransportFactory)
 ├─ net/        Winsock helpers, proxies (SOCKS4/4a/5, HTTP, Telnet, local command, SSH jump)
@@ -41,6 +42,15 @@ addons) + lucide-react icons. The built UI (`ui/dist`) is embedded in the execut
 for `https://app.sshtermaq.local/` by WebView2's `WebResourceRequested` (`HostWindowWin::serveUiResource`); on macOS
 as two sections of `SSHTermaq.app`'s executable (`-sectcreate`), served for `sshtermaq://app/` by a
 `WKURLSchemeHandler` (`HostWindowMac`). There is no `ui` folder on disk (dev: `--dev-url http://localhost:5173`).
+
+Terminal renderer: WebGL (default) or DOM (Settings › Terminal › Renderer); WebGL falls back to DOM when its context
+is lost or unavailable, and for a font a canvas can't draw. WebGL draws every glyph on a canvas first, and WKWebView
+gives canvases only the system fonts and the page's web fonts, so a font the user installed (a Nerd Font in
+`~/Library/Fonts`) would be drawn in a fallback font with boxes for its icons. `ui/src/terminal/canvasFont.ts` measures
+the font list on a canvas and in the page; different widths keep that pane on DOM, and the Renderer setting says so.
+WebView2 gives canvases the installed fonts, so on Windows the check always passes. Cost, measured on an M1 (one pane,
+a full screen redrawn at 60 Hz): the same 60 fps, about 30% CPU with WebGL and 45% with DOM; output speed is the same
+(xterm.js parsing is the limit, not drawing).
 
 Version: set only in `CMakeLists.txt` (`project(SSHTermaq VERSION x.y.z)`). On every build `cmake/BuildInfo.cmake`
 writes `build/<preset>/generated/st_build_info.h` (version, build number = commit count, short commit hash with
@@ -111,6 +121,24 @@ into the page differs:
 | Windows (WebView2) | `chrome.webview.postMessage` | `PostWebMessageAsJson`, one message at a time |
 | macOS (WKWebView) | `webkit.messageHandlers.st.postMessage` | `callAsyncJavaScript` with the queued messages as one JSON array string (page: `JSON.parse`); at most ~1 MB per call and 4 calls in flight, the rest waits in the host |
 
+**A reloaded page.** When the page's renderer process dies, the host loads the page again (`HostWindowWin`'s
+`ProcessFailed`, `HostWindowMac`'s `webViewWebContentProcessDidTerminate`). The new page knows nothing of the old one's
+tabs, so `app/PageHandover` (from `HostController::onPageLoading`) closes the old page's connections and file sessions
+without a word to the new page (`SessionManager::closeForPageReset`, `SftpService::closeForPageReset`: no more data,
+status, prompts or progress for them), and `Bridge::newPage()` drops every answer and queued message meant for the old
+page (its request ids start at 1 again). The page keeps its workspace in the host's memory (`app:setReloadSnapshot`,
+never on disk); the new page asks `app:takeReloadInfo` once, reopens those tabs with new connections and says so.
+Taking over the live connections instead is planned for 1.3.0 ([notes/v1.3.0.md](notes/v1.3.0.md)).
+
+**The version check.** `update:check` (`app/UpdateCheck`, in CoreHandlers) makes one HTTPS request through
+`sys/Http` (WinHTTP / NSURLSession, the system's proxy settings, 10 s, at most 1 MB) for GitHub's
+`repos/f1resh/sshtermaq/releases/latest`, reads the tag strictly as N.N.N (drafts and pre-releases are not offered),
+compares it with the running version and returns the release page it builds itself (never a URL from the answer).
+When to ask is the page's choice (`ui/src/store/updates.ts`: 5 s after start, then once a day; the times, a skipped
+version and "remind me tomorrow" in `state.json` under `updateCheck`; the setting `behavior.checkForUpdates`). It is
+refused in a Store package (`sys::installChannel()`: `GetCurrentPackageFullName`) and with `--no-update-check`
+(`app:info` says so in `installChannel` / `updateChecks`); `ui/scripts/app.mjs` passes that flag unless asked not to.
+
 **macOS decision** (step B3 of the port, measured with [native/tools/hostprobe](../native/tools/hostprobe/README.md)):
 `callAsyncJavaScript` moves about 225 MB/s, 4× what xterm.js can render, passes the messages as data (never as
 script source) and its completions give backpressure. Rejected: `evaluateJavaScript` (as fast, but the messages
@@ -133,7 +161,9 @@ UI thread = the host window's event loop (Windows: Win32 message loop + WebView2
 `Dispatcher::post` uses a run-loop source in the common modes: the GCD main queue stops while a modal panel runs, so
 nothing would reach the page) + bridge handlers. Each connection has its own I/O thread (owned by
 its Transport). Prompts block the transport thread, never the UI thread. Long bridge work → `handleAsync`
-(shared ThreadPool) or a dedicated thread. `Dispatcher::post` marshals to the UI thread.
+(shared ThreadPool: 4 workers, up to 16 while all are busy, the extra ones end after a minute idle) or a dedicated
+thread. Waiting for something to settle uses a `Debouncer` (its own thread), never a sleeping pool job (the window
+size while resizing). `Dispatcher::post` marshals to the UI thread.
 
 ### Connection data path
 ```
@@ -141,6 +171,15 @@ UI keystroke ─conn:write─▶ SessionManager ─▶ LineDiscipline (echo/edit
 Transport::onData(bytes) ─▶ SessionLog ─▶ Decoder(charset) ─▶ batch ─conn:onData─▶ xterm.write(string)
 ```
 connId = `<paneId>#<generation>` (the UI restarts a pane by bumping the generation).
+
+**A changed host key.** When the user accepts a host key that differs from the stored one (once or saved), that one
+connection sends no saved, login or `-pw` password (the prompt says why), asks for no agent or X11 forwarding (and
+refuses an agent channel the server opens anyway), and holds its tunnels until the user picks Special Commands > Open
+this session's tunnels (`tunnels:open`, listed only then). `ConnectResult::hostKeyChanged` carries it from
+`SshConnector` to the transport; each jump host decides for itself. A new (unknown) key changes nothing.
+
+**Dynamic tunnels (SOCKS).** A client must send a complete SOCKS4/4a/5 request within 30 s and in at most 1 KiB
+(`kSocksHandshakeTimeoutMs`, `kSocksMaxHandshake` in `ssh/SshTransport.h`), or it is closed with an event-log line.
 
 ### Logs
 | Log | Where | What goes in |
@@ -159,12 +198,14 @@ breaks existing installs. Change one only with a migration that reads the old va
 |---|---|---|
 | DPAPI entropy `SSHTermaq/credentials/v1:6f1d…` (Windows) | `native/src/platform/win/sys/SecretWin.cpp` | every saved password and encrypted proxy password becomes unreadable |
 | Keychain item: service `SSHTermaq`, account `credentials-key` (macOS) | `native/src/platform/mac/sys/SecretMac.cpp` | the same: the key is not found, saved passwords are lost |
+| Secret names in `credentials.json`: `session:<id>:password`, `vault:key:<id>` (a stored key of Credentials), `vault:key:<id>:passphrase` (a key's remembered passphrase), `vault:login:<id>:password` (a login's stored password), `vault:master` (the master password record: Argon2id parameters, salt, check value); with a master password each Credentials secret is `mp1:` + base64(AES-256-GCM nonce, ciphertext, tag; the secret's name as associated data). The exported Credentials file (`*.sshtcred`): `{"format": "SSHTermaq credentials", "version": 1, "kdf": {argon2id m t p salt}, "cipher": "aes-256-gcm", "data"}`, its payload sealed with "SSHTermaq credentials v1" as associated data | `native/src/store/Credentials.h`, `native/src/store/Vault.h` | saved passwords, stored keys, remembered passphrases and logins' passwords are no longer found or no longer open; old exported files no longer import |
 | `enc:` prefix of encrypted proxy passwords | `native/src/store/Store.cpp` | stored proxy passwords are read as plain text |
+| Second start (Windows): the mutex `Local\SSHTermaq-<key>` (the key: SHA-256 of the data folder, `app/App.cpp`), the window class `SSHTermaqMainWindow`, its properties `SSHTermaq.Instance` and `SSHTermaq.Instance.<key>`, and the `WM_COPYDATA` id `STR2` with "key, cwd, command line" (`STRC` without the key: 1.1.0 and older, sent only to an unmarked window, refused by 1.2.0) | `native/src/platform/win/ui/AppWin.cpp`, `HostWindowWin.h` | a second start of another version no longer reaches the running window, or starts a second instance on the same data folder |
 | Data folder `SSHTermaq` (`%APPDATA%\SSHTermaq`, `~/Library/Application Support/SSHTermaq`), portable `portable.flag` / `data` next to the exe, `SSHTERMAQ_DATA_DIR` | `native/src/app/Paths.cpp` | sessions, settings and known hosts are not found; portable copies and scripts stop working |
-| Data file names `sessions.json`, `settings.json`, `state.json`, `known_hosts.json`, `credentials.json` and their `version` fields | `native/src/store/Store.cpp` | the same; a format change needs a version bump and a reader for the old version |
+| Data file names `sessions.json`, `settings.json`, `state.json`, `known_hosts.json`, `credentials.json`, `vault.json` and their `version` fields | `native/src/store/Store.cpp` | the same; a format change needs a version bump and a reader for the old version |
 | JSON field names and enum values of `SessionConfig` / `AppSettings` | `ui/src/shared/types.ts`, `native/src/core/Types.h` | saved sessions and settings lose those values (they are stored as these names) |
 | Backup format tag `sshtermaq-sessions` | `native/src/importers/Importers.cpp` | exported backups no longer import |
-| Partial download suffix `.st-partial` | `native/src/sftp/TransferEngine.cpp` | interrupted downloads no longer resume |
+| Partial download suffix `.st-partial` and its record `.st-partial.info` (JSON: `remote`, `size`, `mtime`) | `native/src/sftp/TransferEngine.cpp` | interrupted downloads no longer resume (they start over) |
 | Microsoft Store identity `PavelAKulov.SSHTermaq` and publisher | `scripts/windows/AppxManifest.xml.in` (set by Partner Center) | the Store no longer accepts the package as an update |
 | Installer `AppId` `{6C8B2E0B-…}` | `scripts/windows/installer.iss` | an upgrade installs a second copy instead of replacing the first |
 | macOS bundle identifier `io.github.f1resh.sshtermaq` | `native/res/macos/Info.plist.in` | macOS treats it as another app: the local network permission is asked again, macOS's own files for the app (caches, saved window state) start over, and the Homebrew cask's `zap` paths no longer match |
@@ -179,6 +220,7 @@ breaks existing installs. Change one only with a migration that reads the old va
 | `keys-import` | `native/src/keys/**`, `native/src/putty/**`, `native/src/importers/**`, `native/tests/{keys,putty}/**`, `native/tests/fixtures/**` |
 | `host` | `native/src/app/**`, `native/src/store/**`, `native/src/core/Types.*` (additions), `native/res/**`, `native/tests/{store,app}/**`, `CMakeLists.txt` (additions only) |
 | `session` | `native/src/session/{SessionManager,Charset,SessionLog}.*`, `native/src/transport/TransportFactory.*`, `native/tests/session/**` |
+| `s3` | `native/src/s3/**`, `native/src/sftp/S3Fs.*`, `native/tests/s3/**`, `native/tools/tests3server/**`, `ui/src/components/dialogs/session/sections/S3Sections.tsx`, `ui/src/components/files/LinkDialog.tsx` |
 | `sftp` | `native/src/sftp/**`, `native/src/localfs/**`, `native/tests/sftp/**`, `ui/src/components/files/**`, `ui/src/bridge/mock/{sftp,local}.ts` |
 | `platform` | `native/src/platform/**`, `native/tests/platform/**`, `cmake/CheckPlatformBoundaries.cmake`, `cmake/platform_allowlist.txt`, `triplets/**` |
 | `testinfra` | `native/tests/support/**`, `scripts/**` |
@@ -187,8 +229,8 @@ breaks existing installs. Change one only with a migration that reads the old va
 | `ui-dialogs` | `ui/src/components/dialogs/**`, `ui/src/shared/types.ts` + `defaults.ts` (additions), `ui/src/bridge/mock/{importer,keys}.ts` |
 
 Bridge handler ownership: `conn:*`, `prompts:*` → session · `importer:*`, `keys:*`, `knownHosts:importOpenSsh` →
-keys-import · `sftp:*`, `local:*` → sftp · everything else (`sessions`, `credentials`, `settings`, `knownHosts` list/remove,
-`serial`, `dialog`, `app`, `window`) → host. The host's composition root calls `registerConnHandlers`,
+keys-import · `sftp:*`, `local:*` → sftp · `s3:*` → host (`s3:profiles` in CoreHandlers) · everything else (`sessions`, `credentials`, `settings`, `knownHosts` list/remove,
+`serial`, `dialog`, `app`, `update`, `window`) → host. The host's composition root calls `registerConnHandlers`,
 `registerImportHandlers`, `SftpService::registerHandlers`, `LocalFsService::registerHandlers` and its own core
 handlers, and calls `ui::dialogs::init` and `ui::dnd::init` once the main window exists (`ui::UiThread` sets up
 the UI thread: OLE on Windows).
@@ -213,7 +255,11 @@ Native layering (`native/src/sftp`):
   files found so far, before the copy starts; downloads onto a disk that ignores letter case number the names that
   differ only in case; uploads may leave out macOS Finder's `.DS_Store` / `._*` files), conflict policy per request
   (ask → `sftp:onConflict` / `sftp:resolveConflict`, one question per request at a time, "apply to all"), resume
-  (`.st-partial` files; SFTP offset writes), move, synchronize deletes, throttled `sftp:onProgress`.
+  (`.st-partial` files, continued by themselves only when their `.st-partial.info` record matches the remote file's
+  path, size and time; SFTP offset writes), move, synchronize deletes, throttled `sftp:onProgress`. Folder walks
+  follow links to folders unless their real path leads back into the tree (counted in `skippedLinks`); every remote
+  walk (download, delete, find, synchronize) stops past 64 levels or 1,000,000 entries (`checkTreeLimits`). New
+  remote files get the local permission bits (macOS; 0644 from Windows), downloads the remote executable bits.
 - `FindSync` — glob search (`sftp:find` → `sftp:onFind` batches) and the pure synchronize comparison
   (`compareTrees`) with local / remote walkers. `EditWatcher` logic lives in `SftpService` (temp copy polled every
   500 ms, upload after a quiet period; a changed server copy asks first).
@@ -225,6 +271,48 @@ Native layering (`native/src/sftp`):
 Tests: `native/tests/sftp` (transfers, conflicts, resume, move, find, sync, edit, SCP against real GNU `ls` and
 OpenSSH `scp` run through Git for Windows' `sh.exe` by the test server), `native/tests/platform/win/ui` (local
 files, drag & drop of local files). `st_testserver --sftp off --exec-shell git` serves an SCP-only server.
+
+## S3 storage
+
+An S3 session (`Protocol::S3`, `SessionConfig.s3`) has no terminal: opening it opens a file manager tab, and the UI
+drives it like any files pane (`conn:open` → status → `sftp:open`).
+
+- `native/src/s3` (`st_s3`, linked by `st_session`):
+  - `SigV4`: AWS Signature Version 4, headers and presigned URLs. Over HTTPS bodies are `UNSIGNED-PAYLOAD`; over
+    plain HTTP they are hashed.
+  - `Xml`: a small reader for S3 / STS answers.
+  - `AwsConfig`: the `~/.aws` files (`AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`).
+  - `Credentials`: one `CredentialProvider` for keys, the environment, profiles (static keys, `credential_process`,
+    assume role through `source_profile` chains / `credential_source = Environment` with MFA, IAM Identity Center
+    from `~/.aws/sso/cache`) and anonymous. Temporary credentials are fetched again 5 minutes before they expire.
+  - `S3Client`: the REST calls. It retries throttling, 5xx and dropped connections, follows a bucket's region, fixes
+    clock skew and refreshes expired credentials once.
+  - `S3Transport`: a `Transport` (`asS3()`) that does the sign-in and the certificate question at connect time. It
+    holds an `S3Connection` (HTTP session, client, bucket, part size) for the file manager.
+- `platform/sys/Http.h`: WinHTTP (Windows) / NSURLSession (macOS). The OS does TLS, the system's root certificates and
+  the system proxy; a session can also use no proxy or an HTTP proxy. A certificate the system does not trust is
+  accepted only when pinned: its SHA-256 is saved in Known hosts with key type `x509-sha256`. The check runs after
+  the handshake and before anything is sent.
+- `native/src/sftp/S3Fs`: the third `RemoteFs`, so transfers, conflicts, find, synchronize and edit work unchanged.
+  - Paths: `/bucket/key` (or `/key` when the session names a bucket). Folders are `/`-separated prefixes; an empty
+    `folder/` object marks a new folder.
+  - Downloads: 8 MB ranges, `parallelParts` at a time, handed on in file order, each with `If-Match: <ETag>`.
+  - Uploads: one PUT, or a multipart upload. A failed one stays open and continues on the next upload of the same
+    file in the session; a cancelled one is aborted (`RemoteWriter::cancel`, which the engine calls for the user's
+    cancel; parts that fail because the abort cancelled them do not count as a failure).
+  - Times: an upload keeps the file's own time in the object's metadata (`x-amz-meta-mtime`). Reading it back is
+    one `HEAD` per file, so a folder shown in the file manager or the side panel (`RemoteFs::listForView`) has
+    the listing's time, when the object was uploaded. `stat`, downloads, conflicts and synchronize read the original
+    time.
+  - Rename / move: a server-side copy, then a delete (`UploadPartCopy` above 5 GB).
+  - All requests run on a pool of at most 16 threads per session.
+  - Capabilities tell the engine and the UI what differs: `resumeUploads` false, `atomicWrites` true, no `chmod` or
+    `symlinks`, `presign` (`sftp:presign`, "Copy link…"), `rootIsBuckets`.
+- UI:
+  - session editor: `sections/S3Sections.tsx`, with service presets and `s3:profiles` for the profile picker;
+  - Quick connect `s3://bucket/folder`, also on the command line;
+  - the certificate prompt (`CertificateDialog`);
+  - the file manager: no Permissions column, the bucket list read-only, `LinkDialog`.
 
 ## Building & testing
 

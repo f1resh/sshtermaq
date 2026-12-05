@@ -5,7 +5,8 @@
 //   http    : HTTP CONNECT with Basic auth                    telnet: PuTTY telnet-proxy command template
 //   command : local proxy command (sys::startProxyCommand: stdio relayed through a socket pair)
 //   ssh     : SSH jump host (openSshJumpTunnel)
-// Exclusions (excludeHosts patterns, localhost unless proxyLocalhost) bypass the proxy.
+// Exclusions (excludeHosts patterns; localhost unless proxyLocalhost, except for a jump host, where localhost is the
+// jump host's own) bypass the proxy.
 // Always returns a connected, blocking socket (relay sockets for command/ssh).
 #include "platform/sys/Net.h"
 #include "transport/Transport.h"
@@ -13,6 +14,8 @@
 #include <atomic>
 #include <functional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace st {
 
@@ -31,6 +34,23 @@ bool proxyExcludes(const ProxyConfig& proxy, const std::string& host);
 
 /** PuTTY template substitution: %host %port %user %pass %proxyhost %proxyport %% and \n \r \t \\ \xHH escapes. */
 std::string expandProxyTemplate(const std::string& tmpl, const ProxyConfig& proxy, const std::string& host, int port);
+
+/** A local proxy command ready to start: the command line and the environment variables it needs. */
+struct ProxyCommandLine {
+    std::string command;
+    std::vector<std::pair<std::string, std::string>> env;
+};
+/** Name of the environment variable that carries %pass to a local proxy command. */
+inline constexpr const char* kProxyPassVariable = "ST_PROXY_PASS";
+/**
+ * The local proxy command (it runs through cmd.exe / sh): expandProxyTemplate, except that %host and %proxyhost must
+ * be host names or addresses (isValidHostName) and %user a plain user name (letters, digits, . _ - @ +, not starting
+ * with '-'); anything else fails with `error`, and nothing may be run. %pass becomes a reference to the environment
+ * variable kProxyPassVariable (sys::shellVariableReference), which `out.env` sets: the shell never parses the
+ * password, so any password works.
+ */
+bool expandProxyCommand(const std::string& tmpl, const ProxyConfig& proxy, const std::string& host, int port,
+                        ProxyCommandLine& out, std::string& error);
 
 /* ---- additions (net module) ------------------------------------------------------------------------ */
 

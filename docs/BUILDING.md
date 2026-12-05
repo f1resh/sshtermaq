@@ -9,7 +9,7 @@ macOS: see [BUILDING-macos.md](BUILDING-macos.md). For the architecture and modu
 | Tool | Version | Used for |
 |---|---|---|
 | Visual Studio 2022 | 17.14+, workload **Desktop development with C++** | MSVC v143 (C++20), Windows SDK, CMake 3.25+, vcpkg |
-| vcpkg (ships with VS) | **2025-11-19 or newer** | C++ dependencies (libssh, OpenSSL, zlib, nlohmann-json, WebView2, Catch2) |
+| vcpkg (ships with VS) | **2025-11-19 or newer** | C++ dependencies (libssh, OpenSSL, zlib, nlohmann-json, WebView2, Catch2). S3 adds none: it uses the OS's HTTP (WinHTTP, `winhttp.lib` from the Windows SDK; NSURLSession on macOS) and OpenSSL's libcrypto, which the app already links; only the tests' fake HTTPS server links OpenSSL's libssl |
 | Node.js | 22 LTS or newer (Vite needs ≥ 20.19 / ≥ 22.12) | the React UI in `ui/` |
 | Microsoft Edge WebView2 Runtime | any current | running the app (built into Windows 11) |
 | Git | any | cloning; vcpkg uses it; the build number and commit stamped into the app ([section 9](#9-versions-and-build-ids)) |
@@ -60,7 +60,9 @@ vcpkg install --triplet x64-windows-st --overlay-triplets=triplets --x-install-r
 ```
 
 This builds everything from source into `vcpkg_installed\` with the project's own triplet
-(`triplets\x64-windows-st.cmake`: static libraries and static C/C++ runtime, libssh as `ssh.dll`). The first run
+(`triplets\x64-windows-st.cmake`: static libraries and static C/C++ runtime, libssh as `ssh.dll`, and the same exploit
+mitigations as the program, Control Flow Guard and CET compatibility; `scripts\windows\check-mitigations.ps1` checks a
+build for them, and `build.ps1` runs it on what it assembles). The first run
 takes about 7 minutes on a current desktop, 5 of them OpenSSL. Results are cached in `%LOCALAPPDATA%\vcpkg\archives`, so later installs
 (a fresh clone, a deleted `vcpkg_installed\`) restore in seconds. CMake does not run vcpkg itself
 (`VCPKG_MANIFEST_INSTALL` is off): rerun this command whenever `vcpkg.json` or the triplet changes.
@@ -86,6 +88,18 @@ run `npm run build` and then the native build again; the executable is relinked 
 cmake --preset vs                                   # generates build\vs\SSHTermaq.sln
 cmake --build build/vs --config Debug --parallel    # or --config Release
 build\vs\Debug\SSHTermaq.exe
+```
+
+**With the script:** `scripts\windows\build-debug.ps1` builds the UI and then the Debug app in `build\vs`
+(configuring it first when needed); it writes nothing to `dist\`.
+
+```powershell
+.\scripts\windows\build-debug.ps1          # UI + build\vs\Debug\SSHTermaq.exe
+.\scripts\windows\build-debug.ps1 -SkipUi  # native only, reuse ui\dist
+.\scripts\windows\build-debug.ps1 -Fast    # UI without the TypeScript check
+.\scripts\windows\build-debug.ps1 -All     # every target: the app, the test suites and the tools
+.\scripts\windows\build-debug.ps1 -Tests   # every target, then CTest and the UI unit tests
+.\scripts\windows\build-debug.ps1 -Run -- --data-dir D:\tmp\st-data --devtools   # start the app afterwards
 ```
 
 **In Visual Studio:** after `cmake --preset vs`, open `build\vs\SSHTermaq.sln`. In Solution Explorer right-click

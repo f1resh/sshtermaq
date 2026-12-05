@@ -39,6 +39,11 @@ std::string sessionLabel(const SessionConfig& s) {
     if (!s.name.empty()) return s.name;
     if (s.protocol == Protocol::Serial) return s.serial.line;
     if (s.protocol == Protocol::Local) return localProgramName(s.local.command);
+    if (s.protocol == Protocol::S3) {
+        std::string where = s.s3.endpoint.empty() ? std::string("AWS") : s.s3.endpoint;
+        if (const size_t p = where.find("://"); p != std::string::npos) where = where.substr(p + 3);
+        return "s3://" + (s.s3.bucket.empty() ? where : s.s3.bucket + (s.s3.startPath.empty() ? "" : "/" + s.s3.startPath));
+    }
     std::string out;
     if (!s.username.empty()) out += s.username + "@";
     out += s.host;
@@ -103,9 +108,16 @@ PromptInput kbdint(const std::string& title, const std::string& name, const std:
     return p;
 }
 
-PromptInput passphrase(const std::string& title, const std::string& keyPath, const std::string& message) {
+PromptInput unlock(const std::string& title, const std::string& message) {
     PromptInput p;
-    p.json = {{"kind", "passphrase"}, {"title", title}, {"keyPath", keyPath}};
+    p.json = {{"kind", "unlock"}, {"title", title}};
+    if (!message.empty()) p.json["message"] = message;
+    return p;
+}
+
+PromptInput passphrase(const std::string& title, const std::string& keyPath, const std::string& message, bool allowSave) {
+    PromptInput p;
+    p.json = {{"kind", "passphrase"}, {"title", title}, {"keyPath", keyPath}, {"allowSave", allowSave}};
     if (!message.empty()) p.json["message"] = message;
     return p;
 }
@@ -127,6 +139,16 @@ PromptInput hostkey(const std::string& host, int port, const std::string& keyTyp
 PromptInput confirm(const std::string& title, const std::string& message, const std::vector<std::string>& buttons, bool danger) {
     PromptInput p;
     p.json = {{"kind", "confirm"}, {"title", title}, {"message", message}, {"buttons", buttons}, {"danger", danger}};
+    return p;
+}
+
+PromptInput certificate(const std::string& host, int port, const CertificateInfo& c, bool mismatch,
+                        const std::vector<std::string>& previous) {
+    PromptInput p;
+    p.json = {{"kind", "certificate"}, {"host", host},           {"port", port},
+              {"sha256", c.sha256},    {"subject", c.subject},   {"issuer", c.issuer},
+              {"validFrom", c.validFrom}, {"validTo", c.validTo}, {"problem", c.problem},
+              {"status", mismatch ? "mismatch" : "unknown"}, {"previous", previous}};
     return p;
 }
 
@@ -165,6 +187,7 @@ Json toJson(const OpenRequest& r) {
     if (!r.password.empty()) j["password"] = r.password;
     if (!r.view.empty()) j["view"] = r.view;
     if (!r.remotePath.empty()) j["remotePath"] = r.remotePath;
+    if (r.fromLink) j["fromLink"] = true;
     return j;
 }
 

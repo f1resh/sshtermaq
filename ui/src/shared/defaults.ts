@@ -9,7 +9,8 @@ export const DEFAULT_PORTS: Record<Protocol, number> = {
   rlogin: 513,
   raw: 0,
   serial: 0,
-  local: 0
+  local: 0,
+  s3: 0
 };
 
 export function newId(): string {
@@ -71,8 +72,11 @@ export function createDefaultSession(overrides: Partial<SessionConfig> = {}): Se
       ciphers: [],
       hostKeyAlgorithms: [],
       macs: [],
+      allowSha1Rsa: false,
       auth: {
         privateKeyPath: '',
+        keyId: '',
+        loginId: '',
         tryAgent: true,
         agent: 'auto',
         agentForwarding: false,
@@ -105,6 +109,18 @@ export function createDefaultSession(overrides: Partial<SessionConfig> = {}): Se
     local: {
       command: '',
       startDir: ''
+    },
+    s3: {
+      preset: 'aws',
+      endpoint: '',
+      region: '',
+      addressing: 'auto',
+      bucket: '',
+      startPath: '',
+      auth: { method: 'keys', accessKeyId: '', loginId: '', profile: '' },
+      systemProxy: true,
+      partSizeMiB: 16,
+      parallelParts: 4
     },
     terminal: {
       autoWrap: true,
@@ -166,6 +182,7 @@ export const PC_KEYBINDINGS: Record<CommandId, string> = {
   'app.importPutty': '',
   'app.fullscreen': 'F11',
   'app.keygen': '',
+  'app.lockCredentials': '',
   'tab.new': 'Ctrl+Shift+T',
   'tab.newLocal': 'Ctrl+Shift+`',
   'tab.close': 'Ctrl+Shift+W',
@@ -216,6 +233,7 @@ export const MAC_KEYBINDINGS: Record<CommandId, string> = {
   'app.importPutty': '',
   'app.fullscreen': 'Ctrl+Meta+F',
   'app.keygen': '',
+  'app.lockCredentials': '',
   'tab.new': 'Meta+T',
   'tab.newLocal': 'Shift+Meta+T',
   'tab.close': 'Meta+W',
@@ -296,12 +314,14 @@ export function createDefaultSettings(): AppSettings {
       wordSeparators: ' ()[]{}\'"`,;:|<>',
       warnOnMultilinePaste: true,
       confirmCloseConnected: true,
+      confirmLinks: true,
       restoreTabs: false,
       restoreNames: true,
       reconnect: 'prompt',
       scrollOnOutput: false,
       scrollOnKeystroke: true,
-      sessionDoubleClick: 'tab'
+      sessionDoubleClick: 'tab',
+      checkForUpdates: true
     },
     keybindings: { ...DEFAULT_KEYBINDINGS },
     customSchemes: [],
