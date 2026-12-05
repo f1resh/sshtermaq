@@ -1646,8 +1646,9 @@
 }
 .vault-table .vault-row {
   display: grid;
-  /* Name, type, fingerprint (cut short anyway), where (room for "Passphrase remembered"), used by, actions. */
-  grid-template-columns: minmax(110px, 1.3fr) 76px minmax(80px, 1fr) minmax(150px, 1.4fr) 84px 128px;
+  /* Name, type, fingerprint (cut short anyway), where (room for "Passphrase remembered":
+     about 152px with padding and border in SF, a little less in Segoe UI), used by, actions. */
+  grid-template-columns: minmax(110px, 1.3fr) 76px minmax(80px, 1fr) minmax(156px, 1.4fr) 84px 128px;
   align-items: center;
   gap: 10px;
 }
