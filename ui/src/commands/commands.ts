@@ -33,6 +33,7 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  SquareChevronRight,
   SquarePlus,
   SquareTerminal,
   SquareX,
@@ -58,8 +59,10 @@ import {
   openFileManagerFor,
   restartTab,
   toggleSftpPanel,
-  toggleSidebar
+  toggleSidebar,
+  toggleSnippets
 } from './actions';
+import { newSnippet } from '@/components/snippets/runSnippet';
 
 export type CommandCategory = 'App' | 'Tab' | 'Pane' | 'Terminal';
 
@@ -92,6 +95,8 @@ export const COMMANDS: CommandInfo[] = [
   c('app.fullscreen', 'Toggle full screen', 'App', Maximize, { keywords: 'fullscreen' }),
   c('app.keygen', 'Key generator…', 'App', KeyRound, { keywords: 'puttygen ssh-keygen keys ed25519 rsa' }),
   c('app.lockCredentials', 'Lock Credentials', 'App', Lock, { keywords: 'master password vault secrets keys logins' }),
+  c('app.toggleSnippets', 'Toggle snippets', 'App', SquareChevronRight, { keywords: 'snippets commands macros sidebar show sessions' }),
+  c('app.newSnippet', 'New snippet…', 'App', SquareChevronRight, { keywords: 'create add snippet command macro' }),
   c('tab.new', 'New tab…', 'Tab', Plus, { keywords: 'open session' }),
   c('tab.newLocal', 'New local terminal', 'Tab', SquareTerminal, { keywords: 'shell console cmd powershell pwsh bash zsh wsl' }),
   c('tab.close', 'Close tab', 'Tab', X, { needsPane: true }),
@@ -225,6 +230,12 @@ function execute(id: CommandId, target?: CommandTarget): void {
       return;
     case 'app.lockCredentials':
       void lockCredentials();
+      return;
+    case 'app.toggleSnippets':
+      void toggleSnippets();
+      return;
+    case 'app.newSnippet':
+      newSnippet();
       return;
 
     /* ---- tabs ---- */

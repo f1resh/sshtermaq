@@ -1,0 +1,129 @@
+/* The sidebar's Snippets list (rows reuse the sessions tree's .tree-row) and the snippet dialogs. */
+
+.snippets__search-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 10px 8px;
+  flex: none;
+}
+.snippets__search-row .sidebar__search {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.snippets__filter {
+  flex: none;
+}
+.snippets__filter--on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.tree-row--snippet {
+  cursor: pointer;
+}
+.tree-row--blocked {
+  cursor: default;
+}
+.tree-row--blocked .tree-row__name,
+.tree-row--blocked .tree-row__proto {
+  opacity: 0.55;
+}
+.snippets__line {
+  font-family: var(--font-mono);
+}
+.snippets__tag {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-faint);
+}
+.snippets__tag--active {
+  color: var(--accent);
+}
+
+/* ---- the values a snippet asks for ---- */
+
+.snippet-values {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ---- editor ---- */
+
+.snippet-editor__text {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  min-height: 120px;
+  resize: vertical;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+.snippet-editor__help {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+.snippet-editor__help code {
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+.snippet-editor__pause {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.snippet-editor__pause .input {
+  width: 96px;
+}
+.snippet-editor__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 24px;
+  align-items: center;
+}
+.snippet-editor__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-sunken);
+  font-size: var(--fs-sm);
+}
+.snippet-editor__chip--gone {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+.snippet-editor__chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.snippet-editor__chip button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.snippet-editor__chip button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.snippet-editor__none {
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}

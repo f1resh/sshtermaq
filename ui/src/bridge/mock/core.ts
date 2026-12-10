@@ -1,6 +1,6 @@
 import { createDefaultSession, createDefaultSettings, deepMerge, normalizeFolder, normalizeSession } from '@shared/defaults';
 import { isMac } from '@shared/platform';
-import type { AppSettings, InstallChannel, KnownHost, SessionConfig, VaultKey, VaultLogin } from '@shared/types';
+import type { AppSettings, InstallChannel, KnownHost, SessionConfig, Snippet, VaultKey, VaultLogin } from '@shared/types';
 import type { MockContext } from './index';
 
 const LS_KEY = 'sshtermaq.mock.v1';
@@ -19,6 +19,9 @@ interface MockDb {
   vaultLogins?: { login: VaultLogin; password?: string }[];
   /** The master password of Credentials (the real host keeps only a derived check value). */
   vaultMaster?: string;
+  /** Snippets and the explicit folders of their tree (absent in older mock data: seeded). */
+  snippets?: Snippet[];
+  snippetFolders?: string[];
 }
 
 export interface MockVaultEntry {

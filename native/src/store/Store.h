@@ -6,6 +6,7 @@
 //   known_hosts.json  see KnownHosts
 //   credentials.json  see Credentials (encrypted for the OS user)
 //   vault.json        see Vault (Credentials' keys: the public part; stored keys' text is in credentials.json)
+//   snippets.json     see Snippets (their session tags follow session deletes and session folder renames / deletes)
 // All methods are thread-safe. Writes are atomic (sys::writeFileAtomic: temp file + rename) and
 // happen synchronously on the calling thread.
 // Sessions are stored as JSON documents (the UI's exact shape, so fields unknown to C++ survive);
@@ -15,6 +16,7 @@
 #include "core/Types.h"
 #include "store/Credentials.h"
 #include "store/KnownHosts.h"
+#include "store/Snippets.h"
 #include "store/Vault.h"
 
 #include <filesystem>
@@ -77,6 +79,7 @@ public:
     KnownHosts& knownHosts() { return knownHosts_; }
     Credentials& credentials() { return credentials_; }
     Vault& vault() { return vault_; }
+    Snippets& snippets() { return snippets_; }
 
     /** Normalizes a session document: merges it over the built-in defaults (unknown fields preserved), repairs
      *  wrongly typed known fields, normalizes the folder and generates an id when empty (if generateId). */
@@ -101,6 +104,7 @@ private:
     KnownHosts knownHosts_;
     Credentials credentials_;
     Vault vault_;
+    Snippets snippets_;
 };
 
 }  // namespace st

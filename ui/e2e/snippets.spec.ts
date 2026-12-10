@@ -1,0 +1,246 @@
+/**
+ * The sidebar's Snippets list against the mock backend: its seed holds Disk usage (df -h), Load and uptime (uptime),
+ * Restart nginx (two lines, asks first, tagged for the Production/Web folder) and, in Docker, Running containers and
+ * Container logs ({{?Lines:100}}, {{?Container}}). The mock shell answers df -h and uptime, and "<line>: command not
+ * found" to anything else, so what a run typed shows in the terminal.
+ */
+import { expect, type Locator, type Page } from '@playwright/test';
+import { test } from './fixtures';
+import { mockDialog, openPalette, savedFiles, sessionItem, terminalText, useDomRenderer } from './helpers';
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const sidebarTab = (page: Page, name: 'Sessions' | 'Snippets') =>
+  page.getByRole('tablist', { name: 'Sidebar list' }).getByRole('tab', { name, exact: true });
+
+const snippetsTree = (page: Page) => page.getByRole('tree', { name: 'Snippets' });
+
+/** A snippet's row; it reads "<name> <first line>" when the two differ. */
+const snippetItem = (page: Page, name: string): Locator =>
+  snippetsTree(page).getByRole('treeitem', { name: new RegExp(`^${escapeRegExp(name)}( |$)`) });
+
+async function showSnippets(page: Page): Promise<Locator> {
+  await sidebarTab(page, 'Snippets').click();
+  await expect(sidebarTab(page, 'Snippets')).toHaveAttribute('aria-selected', 'true');
+  const tree = snippetsTree(page);
+  await expect(tree).toBeVisible();
+  return tree;
+}
+
+/** Connects web-01 (Production/Web) in a tab and waits for its prompt. */
+async function connectWeb01(page: Page): Promise<void> {
+  await sessionItem(page, 'web-01').dblclick();
+  await expect(terminalText(page)).toContainText('deploy@web-01');
+}
+
+/** Right-clicks the empty part of the Snippets list (below its rows). */
+async function emptyAreaMenu(page: Page): Promise<void> {
+  const tree = snippetsTree(page);
+  const box = (await tree.boundingBox())!;
+  await tree.click({ button: 'right', position: { x: 40, y: box.height - 12 } });
+}
+
+const ALL_PANES = (os: string) => (os === 'darwin' ? 'Meta' : 'Control');
+
+test.describe('snippets', () => {
+  test.beforeEach(async ({ app }) => {
+    await useDomRenderer(app);
+  });
+
+  test('the Sessions | Snippets switch is remembered after a restart', async ({ app }) => {
+    await showSnippets(app);
+    await expect(snippetItem(app, 'Disk usage')).toBeVisible();
+    await expect(app.getByRole('tree', { name: 'Sessions' })).toHaveCount(0);
+    await expect(app.getByRole('complementary', { name: 'Snippets' })).toBeVisible();
+    await app.reload();
+    await expect(snippetsTree(app)).toBeVisible({ timeout: 15_000 });
+    await expect(sidebarTab(app, 'Snippets')).toHaveAttribute('aria-selected', 'true');
+    await sidebarTab(app, 'Sessions').click();
+    await expect(sessionItem(app, 'web-01')).toBeVisible();
+  });
+
+  test('without a terminal tab the snippets are greyed out and clicking one says why', async ({ app }) => {
+    await showSnippets(app);
+    const row = snippetItem(app, 'Disk usage');
+    await expect(row).toHaveAttribute('title', /Open a terminal tab to run snippets/);
+    await row.click();
+    await expect(app.getByText('Can\'t run "Disk usage"')).toBeVisible();
+  });
+
+  test('clicking a snippet runs it in the active terminal and the shell answers', async ({ app }) => {
+    await connectWeb01(app);
+    await showSnippets(app);
+    const row = snippetItem(app, 'Disk usage');
+    await expect(row).toHaveAttribute('title', /Click: run/);
+    await row.click();
+    await expect(terminalText(app)).toContainText('Filesystem');
+    // The terminal has the focus again: typing goes to the shell.
+    await app.keyboard.type('uptime');
+    await app.keyboard.press('Enter');
+    await expect(terminalText(app)).toContainText('load average');
+  });
+
+  test('Shift+click inserts the text without pressing Enter', async ({ app }) => {
+    await connectWeb01(app);
+    await showSnippets(app);
+    await snippetItem(app, 'Disk usage').click({ modifiers: ['Shift'] });
+    await expect(terminalText(app)).toContainText('$ df -h');
+    await expect(terminalText(app)).not.toContainText('Filesystem');
+    await app.keyboard.press('Enter');
+    await expect(terminalText(app)).toContainText('Filesystem');
+  });
+
+  test('Ctrl+click (Cmd+click on macOS) runs it in every pane of the tab', async ({ app, os }) => {
+    await connectWeb01(app);
+    const palette = await openPalette(app, os);
+    await app.keyboard.type('split right');
+    await expect(palette.getByRole('option', { name: /Split pane right/ })).toBeVisible();
+    await app.keyboard.press('Enter');
+    const terms = app.locator('.xterm-rows');
+    await expect(terms).toHaveCount(2);
+    await expect(terms.nth(1)).toContainText('deploy@web-01');
+
+    await showSnippets(app);
+    await snippetItem(app, 'Load and uptime').click();
+    await expect(terms.filter({ hasText: 'load average' })).toHaveCount(1);   // a plain click: the active pane only
+
+    await snippetItem(app, 'Disk usage').click({ modifiers: [ALL_PANES(os)] });
+    await expect(terms.nth(0)).toContainText('Filesystem');
+    await expect(terms.nth(1)).toContainText('Filesystem');
+  });
+
+  test('a snippet with {{?Name}} asks for its values first', async ({ app }) => {
+    await connectWeb01(app);
+    await showSnippets(app);
+    await snippetsTree(app).getByRole('treeitem', { name: /^Docker/ }).waitFor();
+    await snippetItem(app, 'Container logs').click();
+    const dialog = app.getByRole('dialog', { name: 'Container logs' });
+    await expect(dialog.getByLabel('Lines')).toHaveValue('100');
+    await dialog.getByLabel('Container').fill('web');
+    await dialog.getByRole('button', { name: 'Run', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(terminalText(app)).toContainText('docker logs --tail 100 -f web: command not found');
+
+    // The values given last time are offered again.
+    await snippetItem(app, 'Container logs').click();
+    await expect(dialog.getByLabel('Container')).toHaveValue('web');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+  });
+
+  test('"Ask before running" shows the text, and Cancel types nothing', async ({ app }) => {
+    await connectWeb01(app);
+    await showSnippets(app);
+    const ask = app.getByRole('dialog', { name: 'Run "Restart nginx"?' });
+
+    await snippetItem(app, 'Restart nginx').click();
+    await expect(ask).toContainText('systemctl status nginx --no-pager');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(ask).toBeHidden();
+    await expect(terminalText(app)).not.toContainText('systemctl');
+
+    await snippetItem(app, 'Restart nginx').click();
+    await ask.getByRole('button', { name: 'Run', exact: true }).click();
+    await expect(terminalText(app)).toContainText('sudo systemctl restart nginx: command not found');
+    await expect(terminalText(app)).toContainText('systemctl status nginx --no-pager: command not found');
+  });
+
+  test('a new snippet: named after its first line, tagged for a folder of sessions, filled from the session', async ({ app }) => {
+    await connectWeb01(app);
+    await showSnippets(app);
+    await app.getByRole('button', { name: 'New snippet', exact: true }).click();
+    const editor = app.getByRole('dialog', { name: 'New snippet' });
+    await editor.getByLabel('Command').fill('echo {{user}}@{{host}}:{{port}}\necho {{session}} {{unknown}}');
+    await editor.getByLabel('Add a session tag').selectOption({ label: 'Folder: Production' });
+    await expect(editor.getByText('Production', { exact: true })).toBeVisible();
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await expect(editor).toBeHidden();
+
+    const row = snippetItem(app, 'echo {{user}}@{{host}}:{{port}}');
+    await expect(row).toHaveAccessibleName(/Tagged for this session$/);   // web-01 is in Production/Web
+    await row.click();
+    await expect(terminalText(app)).toContainText('echo deploy@web-01.example.com:22: command not found');
+    await expect(terminalText(app)).toContainText('echo web-01 {{unknown}}: command not found');
+  });
+
+  test('the tag filter shows only the snippets tagged for the active tab\u2019s session', async ({ app }) => {
+    await connectWeb01(app);
+    await showSnippets(app);
+    const filter = app.getByRole('button', { name: 'Only snippets tagged for web-01' });
+    await filter.click();
+    await expect(filter).toHaveAttribute('aria-pressed', 'true');
+    await expect(snippetItem(app, 'Restart nginx')).toBeVisible();
+    await expect(snippetItem(app, 'Disk usage')).toHaveCount(0);
+    await filter.click();
+    await expect(snippetItem(app, 'Disk usage')).toBeVisible();
+  });
+
+  test('the command palette lists snippets and runs them', async ({ app, os }) => {
+    await connectWeb01(app);
+    const palette = await openPalette(app, os);
+    await app.keyboard.type('disk usage');
+    await expect(palette.getByRole('option', { name: /Snippet: Disk usage/ })).toBeVisible();
+    await app.keyboard.press('Enter');
+    await expect(palette).toBeHidden();
+    await expect(terminalText(app)).toContainText('Filesystem');
+  });
+
+  test('"Save as Snippet…" in the terminal menu starts a snippet from the selection', async ({ app }) => {
+    await connectWeb01(app);
+    // Right-click pastes (the default); Shift+right-click opens the menu.
+    const term = app.locator('.xterm-screen').first();
+    await term.click({ button: 'right', modifiers: ['Shift'] });
+    await expect(app.getByRole('menuitem', { name: 'Save as Snippet…' })).toBeDisabled();   // nothing selected
+    await app.getByRole('menuitem', { name: 'Select All' }).click();
+    await term.click({ button: 'right', modifiers: ['Shift'] });
+    await app.getByRole('menuitem', { name: 'Save as Snippet…' }).click();
+    const editor = app.getByRole('dialog', { name: 'New snippet' });
+    await expect(editor.getByLabel('Command')).toHaveValue(/Welcome to Ubuntu/);
+    await expect(sidebarTab(app, 'Snippets')).toHaveAttribute('aria-selected', 'true');
+    await editor.getByRole('button', { name: 'Cancel' }).click();
+  });
+
+  test('export and import: what is already there is skipped, a deleted snippet comes back', async ({ app }) => {
+    await showSnippets(app);
+    await mockDialog(app, 'saveTextFile', 'C:\\Users\\demo\\snippets.json');
+    await emptyAreaMenu(app);
+    await app.getByRole('menuitem', { name: 'Export all snippets…' }).click();
+    await expect(app.getByText('Exported 5 snippets')).toBeVisible();
+    const [file] = await savedFiles(app);
+    expect(file.path).toBe('C:\\Users\\demo\\snippets.json');
+    expect(JSON.parse(file.content)).toMatchObject({ format: 'sshtermaq-snippets', version: 1 });
+
+    await snippetItem(app, 'Disk usage').click({ button: 'right' });
+    await app.getByRole('menuitem', { name: 'Delete' }).click();
+    await app.getByRole('dialog', { name: 'Delete snippet?' }).getByRole('button', { name: 'Delete' }).click();
+    await expect(snippetItem(app, 'Disk usage')).toHaveCount(0);
+
+    await mockDialog(app, 'openFile', 'C:\\Users\\demo\\snippets.json');
+    await emptyAreaMenu(app);
+    await app.getByRole('menuitem', { name: 'Import snippets…' }).click();
+    await expect(app.getByText('Imported 1 snippet', { exact: true })).toBeVisible();
+    await expect(snippetItem(app, 'Disk usage')).toBeVisible();
+  });
+
+  test('folders: create, move a snippet in, delete the folder and keep its snippets', async ({ app }) => {
+    await showSnippets(app);
+    await app.getByRole('button', { name: 'New folder', exact: true }).click();
+    const ask = app.getByRole('dialog', { name: 'New folder' });
+    await ask.getByLabel('Folder name').fill('Ops');
+    await ask.getByRole('button', { name: 'Create' }).click();
+    const folder = snippetsTree(app).getByRole('treeitem', { name: /^Ops/ });
+    await expect(folder).toBeVisible();
+
+    await snippetItem(app, 'Disk usage').click({ button: 'right' });
+    await app.getByRole('menuitem', { name: 'Move to folder' }).hover();
+    await app.getByRole('menuitem', { name: 'Ops', exact: true }).click();
+    await expect(snippetItem(app, 'Disk usage')).toHaveAttribute('aria-level', '2');
+
+    await folder.click({ button: 'right' });
+    await app.getByRole('menuitem', { name: 'Delete…' }).click();
+    const del = app.getByRole('dialog', { name: 'Delete folder?' });
+    await del.getByRole('button', { name: 'Delete folder' }).click();
+    await expect(folder).toHaveCount(0);
+    await expect(snippetItem(app, 'Disk usage')).toHaveAttribute('aria-level', '1');
+  });
+});

@@ -1,6 +1,7 @@
 /**
- * Sessions sidebar: search (filters name/host/user/folder/notes with highlighting), folder tree with persisted
- * expansion, drag & drop moves, keyboard navigation, context menus, footer actions and a resize handle
+ * Sidebar: a Sessions | Snippets switch at the top (remembered), then one list at a time. Sessions: search (filters
+ * name/host/user/folder/notes with highlighting), folder tree with persisted expansion, drag & drop moves, keyboard
+ * navigation, context menus. Snippets: components/snippets/SnippetsView.tsx. Footer actions and a resize handle
  * (width persisted in settings.appearance.sidebarWidth).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
@@ -24,6 +25,7 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  SquareChevronRight,
   SquarePlus,
   Trash2,
   UserRound,
@@ -56,6 +58,9 @@ import { sessionLabel } from '@shared/defaults';
 import type { SessionConfig } from '@shared/types';
 import { Highlight, ProtocolIcon, StatusDot, sessionSubtitle } from '@/components/layout/sessionVisuals';
 import { SESSION_MIME } from '@/components/titlebar/TabStrip';
+import { importSnippets, newSnippet, newSnippetFor } from '@/components/snippets/runSnippet';
+import { SnippetsHeaderActions, SnippetsView } from '@/components/snippets/SnippetsView';
+import { initSnippetsViewState } from '@/components/snippets/viewState';
 import { buildTree, flattenTree, folderKey, isWithin, parentFolder, searchTokens, sessionKey, type Row } from './tree';
 import './sidebar.css';
 
@@ -111,6 +116,7 @@ function sessionMenu(s: SessionConfig): MenuItem[] {
       submenu: moveToFolderItems((f) => void moveSessions([s], f), (f) => f === s.folder)
     },
     ...loginMenu([s]),
+    { label: 'New snippet for this session…', icon: <SquareChevronRight size={14} />, onClick: () => newSnippetFor({ sessionId: s.id }) },
     { type: 'separator' },
     { label: 'Export to PuTTY .reg…', icon: <Download size={14} />, onClick: () => void exportSessions([s.id], 'reg') },
     { label: 'Export JSON…', icon: <FileJson size={14} />, onClick: () => void exportSessions([s.id], 'json') },
@@ -155,6 +161,7 @@ function folderMenu(path: string): MenuItem[] {
       submenu: moveToFolderItems((f) => void moveFolder(path, f), (f) => isWithin(f, path) || f === parentFolder(path))
     },
     ...loginMenu(inside),
+    { label: 'New snippet for this folder…', icon: <SquareChevronRight size={14} />, onClick: () => newSnippetFor({ sessionFolder: path }) },
     { type: 'separator' },
     {
       label: `Export ${inside.length} session${inside.length === 1 ? '' : 's'} to PuTTY .reg…`,
@@ -240,6 +247,9 @@ function useOpenSessionStatus(): Map<string, string> {
 
 export function Sidebar() {
   useEffect(initVault, []);  // the logins for the "Use login" menus
+  useEffect(initSnippetsViewState, []);  // which list was shown last
+  const view = useUi((s) => s.sidebarView);
+  const setView = useUi((s) => s.setSidebarView);
   const update = useOffer();  // a newer version: a dot on Settings, which then opens at About
   const sessions = useSessions((s) => s.sessions);
   const folders = useSessions((s) => s.folders);
@@ -411,22 +421,45 @@ export function Sidebar() {
   const empty = loaded && sessions.length === 0 && folders.length === 0;
 
   return (
-    <aside className="sidebar" style={{ width: effectiveWidth }} aria-label="Saved sessions">
+    <aside className="sidebar" style={{ width: effectiveWidth }} aria-label={view === 'snippets' ? 'Snippets' : 'Saved sessions'}>
       <div className="sidebar__header">
-        <span className="sidebar__title">Sessions</span>
+        <div className="sidebar__views" role="tablist" aria-label="Sidebar list">
+          {(['sessions', 'snippets'] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              aria-selected={view === v}
+              className={cx('sidebar__view', view === v && 'sidebar__view--active')}
+              onClick={() => setView(v)}
+            >
+              {v === 'sessions' ? 'Sessions' : 'Snippets'}
+            </button>
+          ))}
+        </div>
         <div className="sidebar__header-actions">
-          <IconButton size="sm" label="New folder" onClick={() => void createFolder()}>
-            <FolderPlus size={15} />
-          </IconButton>
-          <IconButton size="sm" label="Collapse all folders" onClick={() => setAllCollapsed(folders)} disabled={!folders.length}>
-            <ChevronsDownUp size={15} />
-          </IconButton>
-          <IconButton size="sm" label="New session" onClick={() => newSessionDraft()}>
-            <Plus size={16} />
-          </IconButton>
+          {view === 'snippets' ? (
+            <SnippetsHeaderActions />
+          ) : (
+            <>
+              <IconButton size="sm" label="New folder" onClick={() => void createFolder()}>
+                <FolderPlus size={15} />
+              </IconButton>
+              <IconButton size="sm" label="Collapse all folders" onClick={() => setAllCollapsed(folders)} disabled={!folders.length}>
+                <ChevronsDownUp size={15} />
+              </IconButton>
+              <IconButton size="sm" label="New session" onClick={() => newSessionDraft()}>
+                <Plus size={16} />
+              </IconButton>
+            </>
+          )}
         </div>
       </div>
 
+      {view === 'snippets' ? (
+        <SnippetsView />
+      ) : (
+      <>
       <div className="sidebar__search">
         <Search size={14} className="sidebar__search-icon" />
         <input
@@ -528,13 +561,23 @@ export function Sidebar() {
           </div>
         )}
       </div>
+      </>
+      )}
 
       <div className="sidebar__footer">
-        <button className="sidebar__footer-btn" onClick={() => newSessionDraft()} title="New session">
+        <button
+          className="sidebar__footer-btn"
+          onClick={() => (view === 'snippets' ? newSnippet() : newSessionDraft())}
+          title={view === 'snippets' ? 'New snippet' : 'New session'}
+        >
           <SquarePlus size={15} />
           <span>New</span>
         </button>
-        <button className="sidebar__footer-btn" onClick={() => runCommand('app.importPutty')} title="Import sessions">
+        <button
+          className="sidebar__footer-btn"
+          onClick={() => (view === 'snippets' ? void importSnippets() : runCommand('app.importPutty'))}
+          title={view === 'snippets' ? 'Import snippets' : 'Import sessions'}
+        >
           <Download size={15} />
           <span>Import</span>
         </button>

@@ -10,9 +10,9 @@ them depends on another.
 
 | Part | What it tests | Framework | Where | Automated | Size | Run time |
 |---|---|---|---|---|---|---|
-| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, S3 (signing, sign-in, the HTTP client, the S3 file system), proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files), the version check | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 13 suites, 351 test cases | about 2 minutes |
-| **UI unit tests** | pure TypeScript logic of the React UI: keyboard mapping, quick connect parser, file manager paths and shortcuts, tab titles and persistence, pane closing, SFTP panel, focus and sidebar actions, built-in themes and colour schemes, version and build id in About, the macOS key bindings and menu bar, UI errors reported to the app log; the bridge contract between the UI, the native host and the mock backend; local terminal labels, sessions, restore, quick connect and reported folders; tab and pane names; the .DS_Store default per system; finished transfers' times; the font picker's lists; Credentials (which sessions and logins use a key or a login, how a login signs in, names; unlocking and retrying when they are locked; what an import did); the tabs a reloaded window gets back; host names (the cases shared with the native check); the question before a link connects; imported sessions that run a command on this computer; the s3:// path of a file or folder; the version check (when it asks, what it offers, skip and remind me tomorrow); "Allow old SHA-1 RSA" in saved sessions; the WebGL renderer's font check (DOM for fonts a canvas can't draw) | Vitest 4 | `ui/src/**/*.test.ts`, next to the code | yes | 29 files, 266 tests | under 2 seconds |
-| **UI browser tests** | the React UI in a real browser (Edge on Windows) against the mock backend, in the Windows and the macOS layout: welcome screen, title bar, session editor, sidebar, command palette, connecting, terminal input and output, quick connect, split panes, restarting after a lost connection, opening local terminals (also from quick connect), download / upload / move under a new name, renaming tabs and panes, names after a restart, the SFTP panel, the two-pane file manager, import and export, the key generator, settings, Credentials (keys, logins, remembered passphrases, the master password, export and import), links asking before they connect, S3 sessions, a changed host key, the version check, old servers that only speak ssh-rsa | Playwright Test | `ui/e2e/*.spec.ts` | yes | 24 files, 114 tests, each run twice (228, of which 2 macOS-only skip in the Windows layout) | about 6 minutes |
+| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, S3 (signing, sign-in, the HTTP client, the S3 file system), proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files), the version check, snippets (storage, tags, export and import) | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 13 suites, 356 test cases | about 2 minutes |
+| **UI unit tests** | pure TypeScript logic of the React UI: keyboard mapping, quick connect parser, file manager paths and shortcuts, tab titles and persistence, pane closing, SFTP panel, focus and sidebar actions, built-in themes and colour schemes, version and build id in About, the macOS key bindings and menu bar, UI errors reported to the app log; the bridge contract between the UI, the native host and the mock backend; local terminal labels, sessions, restore, quick connect and reported folders; tab and pane names; the .DS_Store default per system; finished transfers' times; the font picker's lists; Credentials (which sessions and logins use a key or a login, how a login signs in, names; unlocking and retrying when they are locked; what an import did); the tabs a reloaded window gets back; host names (the cases shared with the native check); the question before a link connects; imported sessions that run a command on this computer; the s3:// path of a file or folder; the version check (when it asks, what it offers, skip and remind me tomorrow); "Allow old SHA-1 RSA" in saved sessions; the WebGL renderer's font check (DOM for fonts a canvas can't draw); snippets (placeholders, what a run sends and where, why it can't run, tags, the password warning, the tree) | Vitest 4 | `ui/src/**/*.test.ts`, next to the code | yes | 30 files, 291 tests | under 2 seconds |
+| **UI browser tests** | the React UI in a real browser (Edge on Windows) against the mock backend, in the Windows and the macOS layout: welcome screen, title bar, session editor, sidebar, command palette, connecting, terminal input and output, quick connect, split panes, restarting after a lost connection, opening local terminals (also from quick connect), download / upload / move under a new name, renaming tabs and panes, names after a restart, the SFTP panel, the two-pane file manager, import and export, the key generator, settings, Credentials (keys, logins, remembered passphrases, the master password, export and import), links asking before they connect, S3 sessions, a changed host key, the version check, old servers that only speak ssh-rsa, snippets | Playwright Test | `ui/e2e/*.spec.ts` | yes | 25 files, 127 tests, each run twice (254, of which 2 macOS-only skip in the Windows layout) | about 6 minutes |
 | **End-to-end and visual checks** | the whole UI, either inside the real app or in a browser against the mock backend | Playwright scripts | `ui/scripts/app.mjs`, `ui/scripts/shot.mjs`, `ui/scripts/checks/` | no, run by hand | `checks/local-terminal.mjs`, `checks/terminal-fonts.mjs`, `checks/reload-and-second-start.mjs`, `checks/update-check.mjs`, `checks/ssh-credentials.mjs`, `checks/s3.mjs`, `checks/s3-aws.mjs` (internet) | seconds to minutes |
 
 The browser tests cover the main screens and dialogs, not yet the host key and password prompts or the color scheme
@@ -209,7 +209,7 @@ TEST_CASE("ssh: password authentication, shell echo and exit code", "[ssh]") {
 
 ## 5. What is tested
 
-### Native tests (351 test cases)
+### Native tests (356 test cases)
 
 347 run by default; `putty: real registry smoke test`, `codepage (Windows): regenerate the tables` and the two `proxy exit child` helpers are hidden. The **Needs** column shows the tool without which a
 test case is skipped. On macOS every suite runs; its `platform_ui` has the macOS local files tests (listed after
@@ -592,9 +592,9 @@ SSH transport end to end: every login method, host-key prompts (a changed key ho
 | x11: the real cookie from an Xauthority file | `[ssh][x11]` |  | `x11_tests.cpp` |
 | x11: the cookie gate | `[ssh][x11]` |  | `x11_tests.cpp` |
 
-#### store — `st_test_store.exe` (30)
+#### store — `st_test_store.exe` (35)
 
-Persistent data: atomic files, DPAPI credentials, known hosts, sessions, folders, settings, UI state, corrupt-file recovery. *Kind: unit (temp folders).* Source: [native/tests/store](../native/tests/store).
+Persistent data: atomic files, DPAPI credentials, known hosts, sessions, folders, settings, UI state, snippets, corrupt-file recovery. *Kind: unit (temp folders).* Source: [native/tests/store](../native/tests/store).
 
 | Test case | Tags | Needs (skipped without) | File |
 |---|---|---|---|
@@ -628,6 +628,11 @@ Persistent data: atomic files, DPAPI credentials, known hosts, sessions, folders
 | vault: master password (set, lock, unlock, wrong, change, remove, reset) | `[store][vault][master]` | at least 8 characters; every secret sealed ("mp1:", no plain text) and a session's own password untouched; locked: secrets refused (VaultLocked), lists and linked keys still work; wrong password; locked again after a restart; change (the old one stops working), remove (plain again, no record), reset (stored keys and every secret gone, linked keys and logins stay, a stored password becomes "ask") | `store_tests.cpp` |
 | vault: remembered key passphrases (per key, forgotten with the key) | `[store][vault]` | remember / forget (change events only when something changed), the flag in list / get / rename, only encrypted in credentials.json (vault.json does not record it), deleting the key forgets it | `store_tests.cpp` |
 | vault: logins (user name, password stored / asked / none, key, agent) | `[store][vault]` | add (a stored password is required, names unique, name and user required), the password only encrypted, edit keeps / removes / requires the stored password, persistence, remove deletes the secret | `store_tests.cpp` |
+| snippets: save normalizes, keeps unknown fields, persists and notifies | `[store][snippets]` | defaults for values of the wrong type, the pause clamped to 50–10000 ms, a nameless snippet named after its first line, the folders a snippet implies, unknown fields kept, reloaded from `snippets.json` (version 1), one change event per save | `store_tests.cpp` |
+| snippets: bulk save, delete, duplicate ids on disk, corrupt file | `[store][snippets]` | the later copy of a duplicate id gets a new id; a corrupt file is set aside and the list starts empty | `store_tests.cpp` |
+| snippets: folders create, rename, delete keeping or removing | `[store][snippets]` | empty folders kept; a rename moves subfolders and snippets, not into itself; delete moves the snippets up a level or deletes them | `store_tests.cpp` |
+| snippets: session tags follow session deletes and folder renames / deletes | `[store][snippets]` | through `Store`: a deleted session's id and a deleted folder's tag are removed, a renamed session folder renames the tag (subfolders too); when no tag changes, nothing is written | `store_tests.cpp` |
+| snippets: export and import (new ids, renamed, skipped, unknown sessions dropped) | `[store][snippets]` | the `sshtermaq-snippets` document; import gives new ids, skips the same folder + name + text, names a clash "(2)", drops tags of sessions this store doesn't have | `store_tests.cpp` |
 
 #### support — `st_test_support.exe` (8)
 
@@ -644,7 +649,7 @@ Self-tests of the fake servers, validated with independent clients (`plink`, `ps
 | TestSshServer serves SFTP to psftp | `[support][plink]` | PuTTY `psftp` | `support_tests.cpp` |
 | TestSshServer honours local forwarding from plink | `[support][plink]` | PuTTY `plink` | `support_tests.cpp` |
 
-### UI unit tests (266 tests)
+### UI unit tests (291 tests)
 
 #### `actions.test.ts` (7)
 
@@ -947,7 +952,25 @@ Source: [ui/src/components/dialogs/session/s3Model.test.ts](../ui/src/components
 none); with one the paths are inside it; folders end with "/" (not doubled); keys keep spaces, `+`, `&` and non-ASCII
 as they are. Source: [ui/src/components/files/s3Uri.test.ts](../ui/src/components/files/s3Uri.test.ts).
 
-### UI browser tests (113 tests, each run as `windows` and `macos`; the two marked macOS only skip in the Windows layout)
+#### `snippets/snippetModel.test.ts` (25)
+
+- **Placeholders:** the asked values (`{{?Name}}`, `{{?Name:default}}`) once each, the first default winning;
+  `{{host}}` `{{user}}` `{{port}}` `{{session}}` filled from the pane's session (no host or port for local and serial
+  terminals), a built-in's default for a session without that value; an unknown `{{…}}` stays as written.
+- **What a run sends:** one write with Enter (`\r`) after each line, or one write per line with a pause; no Enter
+  after the last line when the snippet says so; trailing empty lines dropped.
+- **Where it goes:** the active pane; every connected terminal pane of the tab when the tab broadcasts or Ctrl/Cmd
+  is held (not a connecting pane or a local terminal that has not started); why it can't run (no tab, a file
+  manager, a local terminal waiting for Enter, connecting, not connected).
+- **Tags:** a session's id, or a folder it is in (subfolders too; `Production2` is not in `Production`).
+- **Password warning:** warns for `-pSecret`, `sshpass -p`, `user:pass@` in URLs, `PASSWORD=`, `--password x`,
+  `--token=`; quiet for `ssh -p 2222`, `perl -pe`, `mysql -p` (asks), asked placeholders, `$PASSWORD`.
+- **Tree:** folders first, natural name order, empty folders kept; searching and the tag filter drop empty folders
+  and expand the rest; a free name in a folder ("Name (2)").
+
+Source: [ui/src/components/snippets/snippetModel.test.ts](../ui/src/components/snippets/snippetModel.test.ts).
+
+### UI browser tests (127 tests, each run as `windows` and `macos`; the two marked macOS only skip in the Windows layout)
 
 Source: [ui/e2e](../ui/e2e).
 
@@ -1067,6 +1090,19 @@ Source: [ui/e2e](../ui/e2e).
 | `updates.spec.ts` | a Store package: no request, no chip, no Updates section |
 | `sha1rsa.spec.ts` | an old server (the mock's `old-rsa.example.test`): the banner says what to turn on; "Algorithm settings" opens the editor there; the switch shows the weak warning; saved, the session connects |
 | `sha1rsa.spec.ts` | other sessions: the switch is off and nothing is weak |
+| `snippets.spec.ts` | the Sessions / Snippets switch is remembered after a restart |
+| `snippets.spec.ts` | without a terminal tab the snippets are greyed out and clicking one says why |
+| `snippets.spec.ts` | clicking a snippet runs it in the active terminal and the shell answers; the terminal has the focus again |
+| `snippets.spec.ts` | Shift+click inserts the text without pressing Enter |
+| `snippets.spec.ts` | Ctrl+click (Cmd+click on macOS) runs it in every pane of the tab; a plain click only in the active one |
+| `snippets.spec.ts` | a snippet with `{{?Name}}` asks for its values first (the default filled in; the last values offered again) |
+| `snippets.spec.ts` | "Ask before running" shows the text, and Cancel types nothing |
+| `snippets.spec.ts` | a new snippet: named after its first line, tagged for a folder of sessions, its placeholders filled from the session (an unknown one left as written) |
+| `snippets.spec.ts` | the tag filter shows only the snippets tagged for the active tab's session |
+| `snippets.spec.ts` | the command palette lists snippets ("Snippet: …") and runs them |
+| `snippets.spec.ts` | "Save as Snippet…" in the terminal menu (Shift+right-click) starts a snippet from the selection and shows the Snippets list |
+| `snippets.spec.ts` | export and import: what is already there is skipped, a deleted snippet comes back |
+| `snippets.spec.ts` | folders: create, move a snippet in, delete the folder and keep its snippets |
 
 ## 6. How to run the tests
 

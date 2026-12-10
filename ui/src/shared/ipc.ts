@@ -62,6 +62,9 @@ import type {
   SftpEntry,
   SftpOpenOptions,
   SftpOpenResult,
+  Snippet,
+  SnippetImportResult,
+  SnippetList,
   SpecialCommandDef,
   SyncItem,
   SyncRequest,
@@ -89,6 +92,26 @@ export interface Api {
     /** deleteSessions=false moves contained sessions to the parent folder. */
     deleteFolder(path: string, deleteSessions: boolean): Promise<void>;
     /** Fired after any change to sessions or folders (from any source). */
+    onChanged(cb: () => void): Unsubscribe;
+  };
+  snippets: {
+    /** All snippets and the folders of the snippets tree. */
+    list(): Promise<SnippetList>;
+    /** Insert or update (by id; a new id when empty). Returns the stored, normalized snippet. */
+    save(snippet: Snippet): Promise<Snippet>;
+    /** Bulk insert / update (moves between folders). */
+    saveMany(snippets: Snippet[]): Promise<void>;
+    delete(ids: string[]): Promise<void>;
+    createFolder(path: string): Promise<void>;
+    /** Renames a folder and re-parents its snippets and subfolders. */
+    renameFolder(oldPath: string, newPath: string): Promise<void>;
+    /** deleteSnippets=false moves its snippets and subfolders up one level. */
+    deleteFolder(path: string, deleteSnippets: boolean): Promise<void>;
+    /** Writes the snippets (all when ids is empty) to a JSON file: a save dialog unless path. Null when cancelled. */
+    exportFile(ids: string[], path?: string): Promise<{ path: string; count: number } | null>;
+    /** Adds the snippets of an exported file (new ids): an open dialog unless path. Null when cancelled. */
+    importFile(path?: string): Promise<SnippetImportResult | null>;
+    /** Fired after any change to snippets or their folders (also session tags following session changes). */
     onChanged(cb: () => void): Unsubscribe;
   };
   credentials: {
@@ -391,6 +414,18 @@ export const API_SCHEMA = {
     createFolder: 'invoke',
     renameFolder: 'invoke',
     deleteFolder: 'invoke',
+    onChanged: 'event'
+  },
+  snippets: {
+    list: 'invoke',
+    save: 'invoke',
+    saveMany: 'invoke',
+    delete: 'invoke',
+    createFolder: 'invoke',
+    renameFolder: 'invoke',
+    deleteFolder: 'invoke',
+    exportFile: 'invoke',
+    importFile: 'invoke',
     onChanged: 'event'
   },
   credentials: {

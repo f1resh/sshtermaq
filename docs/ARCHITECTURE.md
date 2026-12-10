@@ -10,7 +10,8 @@ SSHTermaq (C++20; Windows: Win32 + WebView2; macOS: AppKit + WKWebView)
 │              core bridge handlers, CLI, embedded UI table, build info (the window, WebView2 host, WinMain,
 │              single instance and dialogs: platform/ui)
 ├─ bridge/     JSON message router  <── web view messages ──>  UI (React + xterm.js, ui/)
-├─ store/      sessions.json, settings.json, state.json, known_hosts.json, credentials.json (DPAPI), vault.json
+├─ store/      sessions.json, settings.json, state.json, known_hosts.json, credentials.json (DPAPI), vault.json,
+│              snippets.json
 │              (Credentials: keys as links or stored, encrypted, text)
 ├─ session/    SessionManager: connections, charset, local echo/edit (ldisc), session logging, prompts
 ├─ transport/  Telnet, Rlogin, Raw, Serial, Local (a shell in a pseudo-terminal)  (+ TransportFactory)
@@ -202,9 +203,9 @@ breaks existing installs. Change one only with a migration that reads the old va
 | `enc:` prefix of encrypted proxy passwords | `native/src/store/Store.cpp` | stored proxy passwords are read as plain text |
 | Second start (Windows): the mutex `Local\SSHTermaq-<key>` (the key: SHA-256 of the data folder, `app/App.cpp`), the window class `SSHTermaqMainWindow`, its properties `SSHTermaq.Instance` and `SSHTermaq.Instance.<key>`, and the `WM_COPYDATA` id `STR2` with "key, cwd, command line" (`STRC` without the key: 1.1.0 and older, sent only to an unmarked window, refused by 1.2.0) | `native/src/platform/win/ui/AppWin.cpp`, `HostWindowWin.h` | a second start of another version no longer reaches the running window, or starts a second instance on the same data folder |
 | Data folder `SSHTermaq` (`%APPDATA%\SSHTermaq`, `~/Library/Application Support/SSHTermaq`), portable `portable.flag` / `data` next to the exe, `SSHTERMAQ_DATA_DIR` | `native/src/app/Paths.cpp` | sessions, settings and known hosts are not found; portable copies and scripts stop working |
-| Data file names `sessions.json`, `settings.json`, `state.json`, `known_hosts.json`, `credentials.json`, `vault.json` and their `version` fields | `native/src/store/Store.cpp` | the same; a format change needs a version bump and a reader for the old version |
+| Data file names `sessions.json`, `settings.json`, `state.json`, `known_hosts.json`, `credentials.json`, `vault.json`, `snippets.json` and their `version` fields | `native/src/store/Store.cpp`, `native/src/store/Snippets.cpp` | the same; a format change needs a version bump and a reader for the old version |
 | JSON field names and enum values of `SessionConfig` / `AppSettings` | `ui/src/shared/types.ts`, `native/src/core/Types.h` | saved sessions and settings lose those values (they are stored as these names) |
-| Backup format tag `sshtermaq-sessions` | `native/src/importers/Importers.cpp` | exported backups no longer import |
+| Backup format tag `sshtermaq-sessions`; snippets export format tag `sshtermaq-snippets` | `native/src/importers/Importers.cpp`, `native/src/store/Snippets.cpp` | exported backups / snippet files no longer import |
 | Partial download suffix `.st-partial` and its record `.st-partial.info` (JSON: `remote`, `size`, `mtime`) | `native/src/sftp/TransferEngine.cpp` | interrupted downloads no longer resume (they start over) |
 | Microsoft Store identity `PavelAKulov.SSHTermaq` and publisher | `scripts/windows/AppxManifest.xml.in` (set by Partner Center) | the Store no longer accepts the package as an update |
 | Installer `AppId` `{6C8B2E0B-…}` | `scripts/windows/installer.iss` | an upgrade installs a second copy instead of replacing the first |
@@ -224,12 +225,12 @@ breaks existing installs. Change one only with a migration that reads the old va
 | `sftp` | `native/src/sftp/**`, `native/src/localfs/**`, `native/tests/sftp/**`, `ui/src/components/files/**`, `ui/src/bridge/mock/{sftp,local}.ts` |
 | `platform` | `native/src/platform/**`, `native/tests/platform/**`, `cmake/CheckPlatformBoundaries.cmake`, `cmake/platform_allowlist.txt`, `triplets/**` |
 | `testinfra` | `native/tests/support/**`, `scripts/**` |
-| `ui-shell` | `ui/src/App.tsx`, `ui/src/components/{titlebar,sidebar,layout,palette,welcome,statusbar,quickconnect}/**`, `ui/src/commands/**`, `ui/src/theme/**`, `ui/src/store/**` (keep exported APIs), `ui/src/bridge/mock/{index,core}.ts` |
+| `ui-shell` | `ui/src/App.tsx`, `ui/src/components/{titlebar,sidebar,layout,palette,welcome,statusbar,quickconnect,snippets}/**`, `ui/src/commands/**`, `ui/src/theme/**`, `ui/src/store/**` (keep exported APIs), `ui/src/bridge/mock/{index,core,snippets}.ts` |
 | `ui-terminal` | `ui/src/terminal/**`, `ui/src/bridge/mock/conn.ts` |
 | `ui-dialogs` | `ui/src/components/dialogs/**`, `ui/src/shared/types.ts` + `defaults.ts` (additions), `ui/src/bridge/mock/{importer,keys}.ts` |
 
 Bridge handler ownership: `conn:*`, `prompts:*` → session · `importer:*`, `keys:*`, `knownHosts:importOpenSsh` →
-keys-import · `sftp:*`, `local:*` → sftp · `s3:*` → host (`s3:profiles` in CoreHandlers) · everything else (`sessions`, `credentials`, `settings`, `knownHosts` list/remove,
+keys-import · `sftp:*`, `local:*` → sftp · `s3:*` → host (`s3:profiles` in CoreHandlers) · everything else (`sessions`, `snippets`, `credentials`, `settings`, `knownHosts` list/remove,
 `serial`, `dialog`, `app`, `update`, `window`) → host. The host's composition root calls `registerConnHandlers`,
 `registerImportHandlers`, `SftpService::registerHandlers`, `LocalFsService::registerHandlers` and its own core
 handlers, and calls `ui::dialogs::init` and `ui::dnd::init` once the main window exists (`ui::UiThread` sets up
@@ -313,6 +314,39 @@ drives it like any files pane (`conn:open` → status → `sftp:open`).
   - Quick connect `s3://bucket/folder`, also on the command line;
   - the certificate prompt (`CertificateDialog`);
   - the file manager: no Permissions column, the bucket list read-only, `LinkDialog`.
+
+## Snippets
+
+Saved commands that are typed into the active terminal (1.3.0). They live in their own file, not in the sessions.
+
+- `native/src/store/Snippets` (`Store::snippets()`): `snippets.json` (`{version: 1, snippets, folders}`), written
+  atomically; a corrupt file is set aside as for the other stores. The snippets have their own folder tree (empty
+  folders are kept in `folders`). Path helpers shared with the session folders are in `store/FolderPaths.h`.
+  - `normalize`: defaults, the name of a nameless snippet (its first line, cut to 40 characters), `pauseMs`
+    clamped to 50–10000.
+  - Session tags: `sessionIds` and `sessionFolders` (a folder tags its subfolders too). `Store` keeps them in step
+    with the sessions: a renamed session folder renames the tag, a deleted session or folder removes it.
+  - Export / import: `{"format": "sshtermaq-snippets", version, exportedAt, snippets, folders}`. Import gives every
+    snippet a new id, skips one that is already there (same folder, name and text), names a clash "Name (2)" and drops
+    tags of sessions this computer doesn't have. Not part of the sessions' JSON backup.
+- Bridge (`CoreHandlers.cpp`): `snippets:list`, `save`, `saveMany`, `delete`, `createFolder`, `renameFolder`,
+  `deleteFolder`, `exportFile`, `importFile` (the last two ask for the file when no path is given) and the event
+  `snippets:onChanged`.
+- UI: `ui/src/components/snippets/`.
+  - `snippetModel.ts` (pure, unit-tested): placeholders (`{{host}}`, `{{user}}`, `{{port}}`, `{{session}}`, asked
+    `{{?Name}}` / `{{?Name:default}}`), the writes of a run, the panes it reaches, why it can't run, tags, the
+    password warning and the tree.
+  - `runSnippet.ts`: a run asks for values, asks first when the snippet says so, then writes through `conn:write`
+    to the pane (every connected pane of the tab with Ctrl/Cmd, or when the tab broadcasts). Without a pause the
+    whole text is one write; with one, one write per line. Lines end with `\r`, as Enter does; charset conversion
+    and local echo are the connection's, as for typing.
+  - `SnippetsView.tsx` is the sidebar's second list (Sessions | Snippets, `useUi.sidebarView`); the list, the
+    "This session" filter and collapsed folders are remembered in `state.json` (`sidebar.view`,
+    `snippets.onlySession`, `snippets.collapsed`). `SnippetEditor.tsx`, `SnippetValuesDialog.tsx`; the store is
+    `useSnippets` in `store/data.ts`. The command palette lists snippets as "Snippet: <name>".
+  - Mock backend: `bridge/mock/snippets.ts`.
+
+Tests: `native/tests/store` (Snippets section), `snippetModel.test.ts`, `ui/e2e/snippets.spec.ts`.
 
 ## Building & testing
 

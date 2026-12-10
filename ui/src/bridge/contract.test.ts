@@ -16,6 +16,7 @@ import { registerImporterMocks } from './mock/importer';
 import { registerKeysMocks } from './mock/keys';
 import { registerLocalMocks } from './mock/local';
 import { registerSftpMocks } from './mock/sftp';
+import { registerSnippetsMocks } from './mock/snippets';
 
 type Kind = 'invoke' | 'send' | 'event' | 'local';
 
@@ -70,7 +71,7 @@ describe('mock backend', () => {
     emit: () => undefined,
     invoke: async <T,>() => null as T
   };
-  for (const register of [registerCoreMocks, registerConnMocks, registerSftpMocks, registerLocalMocks, registerImporterMocks, registerKeysMocks])
+  for (const register of [registerCoreMocks, registerConnMocks, registerSftpMocks, registerLocalMocks, registerImporterMocks, registerKeysMocks, registerSnippetsMocks])
     register(ctx);
   const dir = fileURLToPath(new URL('./mock', import.meta.url));
   const mockFiles = sourceFiles(dir, ['.ts']).filter((f) => !f.endsWith('.test.ts'));

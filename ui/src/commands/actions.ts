@@ -444,6 +444,24 @@ export function changePaneSettings(paneId: string): void {
   else useUi.getState().openDialog({ type: 'sessionEditor', draft: structuredClone(p.session) });
 }
 
+/** Shows the sidebar on its Snippets list; when that is already on screen, back to Sessions. */
+export async function toggleSnippets(): Promise<void> {
+  const ui = useUi.getState();
+  const shown = useSettings.getState().settings.appearance.showSidebar;
+  if (shown && ui.sidebarView === 'snippets') {
+    ui.setSidebarView('sessions');
+    return;
+  }
+  ui.setSidebarView('snippets');
+  if (!shown) {
+    try {
+      await useSettings.getState().update({ appearance: { showSidebar: true } });
+    } catch (e) {
+      reportError('Could not update settings', e);
+    }
+  }
+}
+
 export async function toggleSidebar(): Promise<void> {
   const cur = useSettings.getState().settings.appearance.showSidebar;
   try {

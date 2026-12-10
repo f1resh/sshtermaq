@@ -907,6 +907,10 @@ export class TermSession {
     return this.term.hasSelection();
   }
 
+  selectionText(): string {
+    return this.term.getSelection();
+  }
+
   clearScrollback(): void {
     this.term.clear();
   }

@@ -7,7 +7,7 @@
  * after the traffic lights on macOS.
  */
 import { useRef, type ReactNode } from 'react';
-import { Command, Download, Info, KeyRound, LogOut, Maximize, PanelLeft, PanelLeftClose, PanelLeftOpen, Settings, SquarePlus, Zap } from 'lucide-react';
+import { Command, Download, Info, KeyRound, LogOut, Maximize, PanelLeft, PanelLeftClose, PanelLeftOpen, Settings, SquareChevronRight, SquarePlus, Zap } from 'lucide-react';
 import { api } from '@/bridge/api';
 import { cx, showContextMenu, type MenuItem } from '@/components/ui';
 import { runCommand } from '@/commands/commands';
@@ -35,6 +35,7 @@ function appMenu(): MenuItem[] {
     { type: 'separator' },
     item('Command palette', 'app.commandPalette', <Command size={14} />),
     item('Show sidebar', 'app.toggleSidebar', <PanelLeft size={14} />, { checked: sidebar }),
+    item('Snippets', 'app.toggleSnippets', <SquareChevronRight size={14} />, { checked: sidebar && useUi.getState().sidebarView === 'snippets' }),
     item('Full screen', 'app.fullscreen', <Maximize size={14} />, { checked: useUi.getState().fullscreen }),
     item('Settings', 'app.settings', <Settings size={14} />),
     { type: 'separator' },

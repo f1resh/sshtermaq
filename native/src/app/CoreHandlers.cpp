@@ -21,6 +21,8 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
+#include <set>
 #include <stdexcept>
 
 namespace st {
@@ -186,6 +188,69 @@ void registerCoreHandlers(const CoreHandlerContext& c) {
     b.handleSync("sessions:deleteFolder", [&store](const Json& a) {
         store.deleteFolder(argStr(a, 0), argBool(a, 1));
         return Json(nullptr);
+    });
+
+    /* ---- snippets ---- */
+    b.handleSync("snippets:list", [&store](const Json&) { return store.snippets().listJson(); });
+    b.handleSync("snippets:save", [&store](const Json& a) {
+        const Json& s = jsonArg(a, 0);
+        if (!s.is_object()) throw std::invalid_argument("snippet must be an object");
+        return store.snippets().save(s);
+    });
+    b.handleSync("snippets:saveMany", [&store](const Json& a) {
+        const Json& arr = jsonArg(a, 0);
+        if (!arr.is_array()) throw std::invalid_argument("snippets must be an array");
+        store.snippets().saveMany(arr);
+        return Json(nullptr);
+    });
+    b.handleSync("snippets:delete", [&store](const Json& a) {
+        store.snippets().remove(argStrList(a, 0));
+        return Json(nullptr);
+    });
+    b.handleSync("snippets:createFolder", [&store](const Json& a) {
+        store.snippets().createFolder(argStr(a, 0));
+        return Json(nullptr);
+    });
+    b.handleSync("snippets:renameFolder", [&store](const Json& a) {
+        store.snippets().renameFolder(argStr(a, 0), argStr(a, 1));
+        return Json(nullptr);
+    });
+    b.handleSync("snippets:deleteFolder", [&store](const Json& a) {
+        store.snippets().deleteFolder(argStr(a, 0), argBool(a, 1));
+        return Json(nullptr);
+    });
+    // Export / import files: the dialog unless a path is given (tests).
+    b.handleAsync("snippets:exportFile", [&store](const Json& a) -> Json {
+        const Json doc = store.snippets().exportDocument(argStrList(a, 0));
+        if (doc["snippets"].empty()) throw std::invalid_argument("There are no snippets to export");
+        std::optional<std::string> path;
+        if (const std::string given = argStr(a, 1); !given.empty())
+            path = given;
+        else
+            path = ui::dialogs::saveFile({"Export snippets", "sshtermaq-snippets.json", {{"JSON files", {"json"}}}});
+        if (!path) return nullptr;
+        sys::writeFileAtomic(sys::toPath(*path), doc.dump(2, ' ', false, Json::error_handler_t::replace));
+        return Json{{"path", *path}, {"count", doc["snippets"].size()}};
+    });
+    b.handleAsync("snippets:importFile", [&store](const Json& a) -> Json {
+        std::optional<std::string> path;
+        if (const std::string given = argStr(a, 0); !given.empty())
+            path = given;
+        else
+            path = ui::dialogs::openFile({"Import snippets", "", {{"JSON files", {"json"}}, {"All files", {"*"}}}});
+        if (!path) return nullptr;
+        auto text = sys::readFile(sys::toPath(*path));
+        if (!text) throw std::runtime_error("Cannot read " + *path);
+        Json doc;
+        try {
+            doc = Json::parse(*text);
+        } catch (const std::exception&) {
+            throw std::runtime_error("Not an SSHTermaq snippets file");
+        }
+        std::set<std::string> sessionIds;
+        for (const auto& s : store.listSessionsJson()) sessionIds.insert(s.value("id", std::string()));
+        const auto r = store.snippets().importDocument(doc, sessionIds);
+        return Json{{"path", *path}, {"added", r.added}, {"renamed", r.renamed}, {"skipped", r.skipped}};
     });
 
     /* ---- credentials ---- */
@@ -376,6 +441,7 @@ void registerCoreHandlers(const CoreHandlerContext& c) {
     store.onSettingsChanged = [&b](const Json& s) { b.emit("settings:onChanged", Json::array({s})); };
     store.knownHosts().onChanged = [&b] { b.emit("knownHosts:onChanged", Json::array()); };
     store.vault().onChanged = [&b] { b.emit("vault:onChanged", Json::array()); };
+    store.snippets().onChanged = [&b] { b.emit("snippets:onChanged", Json::array()); };
 }
 
 }  // namespace st

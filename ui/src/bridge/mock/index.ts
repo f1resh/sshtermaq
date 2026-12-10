@@ -11,6 +11,7 @@ import { registerImporterMocks } from './importer';
 import { registerKeysMocks } from './keys';
 import { registerLocalMocks } from './local';
 import { registerSftpMocks } from './sftp';
+import { registerSnippetsMocks } from './snippets';
 
 export type MockInvoke = (...args: any[]) => unknown;
 export type MockSend = (...args: any[]) => void;
@@ -54,6 +55,7 @@ export function createMockBackend(): Transport {
   registerLocalMocks(ctx);
   registerImporterMocks(ctx);
   registerKeysMocks(ctx);
+  registerSnippetsMocks(ctx);
 
   return {
     async invoke(channel, args) {

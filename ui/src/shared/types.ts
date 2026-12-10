@@ -409,6 +409,49 @@ export interface AppTheme {
 }
 
 /* ------------------------------------------------------------------------ */
+/* Snippets                                                                  */
+/* ------------------------------------------------------------------------ */
+
+/** A saved command run in a terminal from the sidebar's Snippets list (snippets.json, native Store). */
+export interface Snippet {
+  id: string;
+  name: string;
+  /** One or more lines; placeholders {{host}} {{user}} {{port}} {{session}} {{?Name}} {{?Name:default}}. */
+  text: string;
+  /** Folder of the snippets tree ("a/b"; "" = root). */
+  folder: string;
+  /** Press Enter after the last line (Run); false: insert only. */
+  enter: boolean;
+  /** Show the filled-in text with Run / Cancel first. */
+  confirm: boolean;
+  /** Send one line at a time with a pause of pauseMs after each Enter. */
+  pauseEnabled: boolean;
+  /** 50 ms to 10 s (the host clamps). */
+  pauseMs: number;
+  note: string;
+  /** Session tags: saved session ids, and session folder paths (subfolders included). */
+  sessionIds: string[];
+  sessionFolders: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SnippetList {
+  snippets: Snippet[];
+  /** Explicit folders and the folders of snippets, with their parents, sorted. */
+  folders: string[];
+}
+
+export interface SnippetImportResult {
+  path: string;
+  added: number;
+  /** Added as "<name> (2)": the folder already had a different snippet of that name. */
+  renamed: number;
+  /** Identical to one already here. */
+  skipped: number;
+}
+
+/* ------------------------------------------------------------------------ */
 /* Settings                                                                  */
 /* ------------------------------------------------------------------------ */
 
@@ -422,6 +465,8 @@ export type CommandId =
   | 'app.fullscreen'
   | 'app.keygen'
   | 'app.lockCredentials'
+  | 'app.toggleSnippets'
+  | 'app.newSnippet'
   | 'tab.new'
   | 'tab.newLocal'
   | 'tab.close'
