@@ -198,13 +198,14 @@ h1, h2, h3 { line-height: 1.15; margin: 0 0 0.5em; letter-spacing: -0.015em; }
 .platform__note { color: var(--text-dim); font-size: 0.88rem; margin: 6px 0 0; }
 .platform .button { flex-direction: row; gap: 8px; }
 
-/* Two columns: the cards line up row by row (Store with disk image, direct download with Homebrew, note with note)
-   and end at the same height. Each card is four rows of the shared grid: with winget back on the Windows side, make it
-   five and give the Mac card a fifth row as well. */
+/* Two columns: the cards line up row by row (Store with disk image, winget with Homebrew, note with note) and end at
+   the same height. Each card is five rows of the shared grid; the Mac card has no fourth item (Windows' direct
+   download), so its note is placed in the last row. */
 @media (min-width: 981px) {
   @supports (grid-template-rows: subgrid) {
     .platforms { align-items: stretch; row-gap: 0; }
-    .platform { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 14px; }
+    .platform { display: grid; grid-row: span 5; grid-template-rows: subgrid; row-gap: 14px; }
+    .platform__note { grid-row: 5; }
   }
 }
 

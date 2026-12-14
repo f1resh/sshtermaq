@@ -227,17 +227,16 @@
               <p class="option__note">Signed by Microsoft, so Windows installs it without warnings, and it updates itself.</p>
             </div>
 
-            <!-- winget: hidden until the package is listed; restore by removing this comment wrapper
             <div class="option">
               <div class="option__head">
                 <h4>winget</h4>
-                <span class="badge">In progress</span>
               </div>
-              <div class="command" aria-disabled="true">
+              <div class="command">
                 <code>winget install f1resh.SSHTermaq</code>
+                <button class="copy" type="button" data-copy="winget install f1resh.SSHTermaq" aria-label="Copy the winget command">Copy</button>
               </div>
+              <p class="option__note">The same installer as the direct download, for all users: Windows asks for administrator rights once. Later versions arrive with <code>winget upgrade</code>.</p>
             </div>
-            -->
 
             <div class="option option--direct">
               <h4>Direct download</h4>
@@ -293,7 +292,7 @@
         <h2 class="section-title">Questions</h2>
         <details>
           <summary>Is it really free?</summary>
-          <p>Yes. SSHTermaq is open source under the MIT license: no price, no subscription, no account and no ads. The Microsoft Store and Homebrew versions are the same app, free as well.</p>
+          <p>Yes. SSHTermaq is open source under the MIT license: no price, no subscription, no account and no ads. The Microsoft Store, winget and Homebrew versions are the same app, free as well.</p>
         </details>
         <details>
           <summary>Where are my sessions stored?</summary>
