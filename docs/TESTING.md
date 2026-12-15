@@ -10,9 +10,9 @@ them depends on another.
 
 | Part | What it tests | Framework | Where | Automated | Size | Run time |
 |---|---|---|---|---|---|---|
-| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, S3 (signing, sign-in, the HTTP client, the S3 file system), proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files), the version check, snippets (storage, tags, export and import) | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 13 suites, 356 test cases | about 2 minutes |
-| **UI unit tests** | pure TypeScript logic of the React UI: keyboard mapping, quick connect parser, file manager paths and shortcuts, tab titles and persistence, pane closing, SFTP panel, focus and sidebar actions, built-in themes and colour schemes, version and build id in About, the macOS key bindings and menu bar, UI errors reported to the app log; the bridge contract between the UI, the native host and the mock backend; local terminal labels, sessions, restore, quick connect and reported folders; tab and pane names; the .DS_Store default per system; finished transfers' times; the font picker's lists; Credentials (which sessions and logins use a key or a login, how a login signs in, names; unlocking and retrying when they are locked; what an import did); the tabs a reloaded window gets back; host names (the cases shared with the native check); the question before a link connects; imported sessions that run a command on this computer; the s3:// path of a file or folder; the version check (when it asks, what it offers, skip and remind me tomorrow); "Allow old SHA-1 RSA" in saved sessions; the WebGL renderer's font check (DOM for fonts a canvas can't draw); snippets (placeholders, what a run sends and where, why it can't run, tags, the password warning, the tree) | Vitest 4 | `ui/src/**/*.test.ts`, next to the code | yes | 30 files, 291 tests | under 2 seconds |
-| **UI browser tests** | the React UI in a real browser (Edge on Windows) against the mock backend, in the Windows and the macOS layout: welcome screen, title bar, session editor, sidebar, command palette, connecting, terminal input and output, quick connect, split panes, restarting after a lost connection, opening local terminals (also from quick connect), download / upload / move under a new name, renaming tabs and panes, names after a restart, the SFTP panel, the two-pane file manager, import and export, the key generator, settings, Credentials (keys, logins, remembered passphrases, the master password, export and import), links asking before they connect, S3 sessions, a changed host key, the version check, old servers that only speak ssh-rsa, snippets | Playwright Test | `ui/e2e/*.spec.ts` | yes | 25 files, 127 tests, each run twice (254, of which 2 macOS-only skip in the Windows layout) | about 6 minutes |
+| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, S3 (signing, sign-in, the HTTP client, the S3 file system), proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files), the version check, snippets (storage, tags, export and import), the folder of an SSH terminal's shell | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 13 suites, 362 test cases | about 2 minutes |
+| **UI unit tests** | pure TypeScript logic of the React UI: keyboard mapping, quick connect parser, file manager paths and shortcuts, tab titles and persistence, pane closing, SFTP panel, focus and sidebar actions, built-in themes and colour schemes, version and build id in About, the macOS key bindings and menu bar, UI errors reported to the app log; the bridge contract between the UI, the native host and the mock backend; local terminal labels, sessions, restore, quick connect and reported folders; tab and pane names; the .DS_Store default per system; finished transfers' times; the font picker's lists; Credentials (which sessions and logins use a key or a login, how a login signs in, names; unlocking and retrying when they are locked; what an import did); the tabs a reloaded window gets back; host names (the cases shared with the native check); the question before a link connects; imported sessions that run a command on this computer; the s3:// path of a file or folder; the version check (when it asks, what it offers, skip and remind me tomorrow); "Allow old SHA-1 RSA" in saved sessions; the WebGL renderer's font check (DOM for fonts a canvas can't draw); snippets (placeholders, what a run sends and where, why it can't run, tags, the password warning, the tree); where SFTP opened from a terminal starts | Vitest 4 | `ui/src/**/*.test.ts`, next to the code | yes | 31 files, 298 tests | under 2 seconds |
+| **UI browser tests** | the React UI in a real browser (Edge on Windows) against the mock backend, in the Windows and the macOS layout: welcome screen, title bar, session editor, sidebar, command palette, connecting, terminal input and output, quick connect, split panes, restarting after a lost connection, opening local terminals (also from quick connect), download / upload / move under a new name, renaming tabs and panes, names after a restart, the SFTP panel (also starting in the terminal's folder), the two-pane file manager, import and export, the key generator, settings, Credentials (keys, logins, remembered passphrases, the master password, export and import), links asking before they connect, S3 sessions, a changed host key, the version check, old servers that only speak ssh-rsa, snippets | Playwright Test | `ui/e2e/*.spec.ts` | yes | 26 files, 133 tests, each run twice (266, of which 2 macOS-only skip in the Windows layout) | about 6 minutes |
 | **End-to-end and visual checks** | the whole UI, either inside the real app or in a browser against the mock backend | Playwright scripts | `ui/scripts/app.mjs`, `ui/scripts/shot.mjs`, `ui/scripts/checks/` | no, run by hand | `checks/local-terminal.mjs`, `checks/terminal-fonts.mjs`, `checks/reload-and-second-start.mjs`, `checks/update-check.mjs`, `checks/ssh-credentials.mjs`, `checks/s3.mjs`, `checks/s3-aws.mjs` (internet) | seconds to minutes |
 
 The browser tests cover the main screens and dialogs, not yet the host key and password prompts or the color scheme
@@ -154,7 +154,8 @@ There are four kinds of native test:
 2. **Integration tests against servers running inside the test process**, on `127.0.0.1` with a random port.
    `TestSshServer` is a real SSH server built on libssh's server API. Each test configures it:
    - which logins it accepts: password, public keys, keyboard-interactive with several prompts, a pre-login banner;
-   - host key type (Ed25519, RSA, ECDSA), SFTP on or off, port forwarding on or off, real command execution;
+   - host key type (Ed25519, RSA, ECDSA), SFTP on or off, port forwarding on or off, real command execution (with a
+     prefix before each command, e.g. stand-in tools first on `PATH`), or exec refused;
    - its shell answers simple scripted commands:
 
      | Command | Reply |
@@ -209,7 +210,7 @@ TEST_CASE("ssh: password authentication, shell echo and exit code", "[ssh]") {
 
 ## 5. What is tested
 
-### Native tests (356 test cases)
+### Native tests (362 test cases)
 
 347 run by default; `putty: real registry smoke test`, `codepage (Windows): regenerate the tables` and the two `proxy exit child` helpers are hidden. The **Needs** column shows the tool without which a
 test case is skipped. On macOS every suite runs; its `platform_ui` has the macOS local files tests (listed after
@@ -507,9 +508,9 @@ Charset decoding/encoding, session logging, the session manager (ordering, batch
 | session manager: a page reset closes every connection and sends nothing more about them | `[manager][reload]` | a waiting prompt is withdrawn without `prompts:onCancel`; late output, log lines and the close reach no page; the new page's connections as before | `sessionmanager_tests.cpp` |
 | session manager: bridge handlers | `[manager]` |  | `sessionmanager_tests.cpp` |
 
-#### sftp — `st_test_sftp.exe` (31)
+#### sftp — `st_test_sftp.exe` (37)
 
-File manager backend over SFTP and SCP: browsing, transfers, conflicts, resume, move, find, synchronize, edit. *Kind: integration (test SSH server).* Source: [native/tests/sftp](../native/tests/sftp).
+File manager backend over SFTP and SCP: browsing, transfers, conflicts, resume, move, find, synchronize, edit, the terminal's folder. *Kind: integration (test SSH server).* Source: [native/tests/sftp](../native/tests/sftp).
 
 | Test case | Tags | Needs (skipped without) | File |
 |---|---|---|---|
@@ -529,6 +530,12 @@ File manager backend over SFTP and SCP: browsing, transfers, conflicts, resume, 
 | scp: browse and modify through shell commands | `[scp]` | a shell with `ls` and `scp` (Windows: Git for Windows) | `scp_tests.cpp` |
 | scp: transfers use the scp protocol | `[scp]` | a shell with `ls` and `scp` (Windows: Git for Windows) | `scp_tests.cpp` |
 | scp: protocol selection | `[scp]` | a shell with `ls` and `scp` (Windows: Git for Windows) | `scp_tests.cpp` |
+| shell folder: the parser takes the answer between the markers | `[shellfolder]` | CRLF, spaces kept, `~/.bashrc` output before the block ignored (a fake answer too), non-ASCII | `shellfolder_tests.cpp` |
+| shell folder: the parser gives a reason for everything else | `[shellfolder]` | no block, no end, a program in front, 0 or 2 terminals, `ps` without the columns, a deleted, relative or non-UTF-8 folder | `shellfolder_tests.cpp` |
+| shell folder: the command is one line for any login shell | `[shellfolder]` | no newline (csh / tcsh), no single quote, no `!` | `shellfolder_tests.cpp` |
+| shell folder: the script reads a real shell's view of the server's processes | `[shellfolder][ssh]` | a shell (Windows: Git for Windows); stand-in `ps` / `readlink` / `lsof` describe the processes: a login shell (`-bash`), a nested shell, macOS (`lsof`), mc or sudo in front, 0 / 2 terminals, another connection's terminal, the leader gone, an unreadable or deleted folder, BusyBox `ps` | `shellfolder_tests.cpp` |
+| shell folder: the connection's event log names the folder or the reason | `[shellfolder][ssh]` | a shell (Windows: Git for Windows) | `shellfolder_tests.cpp` |
+| shell folder: servers that can't answer give a reason, not an error | `[shellfolder][ssh]` | no POSIX shell, exec refused, no answer within 2 s (the connection still works after), an unknown connection | `shellfolder_tests.cpp` |
 | sftp: browse, transfer and modify files over an SSH connection | `[sftp]` |  | `sftp_tests.cpp` |
 | transfer: names that differ only in letter case | `[sftp][transfer]` |  | `transfer_tests.cpp` |
 | transfer: conflict decisions | `[sftp][transfer]` |  | `transfer_tests.cpp` |
@@ -649,7 +656,7 @@ Self-tests of the fake servers, validated with independent clients (`plink`, `ps
 | TestSshServer serves SFTP to psftp | `[support][plink]` | PuTTY `psftp` | `support_tests.cpp` |
 | TestSshServer honours local forwarding from plink | `[support][plink]` | PuTTY `plink` | `support_tests.cpp` |
 
-### UI unit tests (291 tests)
+### UI unit tests (298 tests)
 
 #### `actions.test.ts` (7)
 
@@ -952,6 +959,14 @@ Source: [ui/src/components/dialogs/session/s3Model.test.ts](../ui/src/components
 none); with one the paths are inside it; folders end with "/" (not doubled); keys keep spaces, `+`, `&` and non-ASCII
 as they are. Source: [ui/src/components/files/s3Uri.test.ts](../ui/src/components/files/s3Uri.test.ts).
 
+#### `files/startFolder.test.ts` (7)
+
+Where SFTP opened from a terminal starts: the session follows the shell by default (also one saved before the switch
+existed; never an S3 session); the terminal's folder wins over the initial remote folder; an unknown folder, no answer
+or the switch off give the initial remote folder, else home; the server is asked only when the session follows the
+shell; a failed question is a reason, not an error; the "Terminal folder" button goes there, or stays. Source:
+[ui/src/components/files/startFolder.test.ts](../ui/src/components/files/startFolder.test.ts).
+
 #### `snippets/snippetModel.test.ts` (25)
 
 - **Placeholders:** the asked values (`{{?Name}}`, `{{?Name:default}}`) once each, the first default winning;
@@ -970,7 +985,7 @@ as they are. Source: [ui/src/components/files/s3Uri.test.ts](../ui/src/component
 
 Source: [ui/src/components/snippets/snippetModel.test.ts](../ui/src/components/snippets/snippetModel.test.ts).
 
-### UI browser tests (127 tests, each run as `windows` and `macos`; the two marked macOS only skip in the Windows layout)
+### UI browser tests (133 tests, each run as `windows` and `macos`; the two marked macOS only skip in the Windows layout)
 
 Source: [ui/e2e](../ui/e2e).
 
@@ -1020,6 +1035,12 @@ Source: [ui/e2e](../ui/e2e).
 | `sftp-panel.spec.ts` | "Open in the file manager" opens the two-pane file manager for the same server |
 | `sftp-panel.spec.ts` | the panel closes with its button |
 | `sftp-panel.spec.ts` | a Telnet session has no SFTP panel button |
+| `terminal-folder.spec.ts` | the SFTP panel opens where the terminal's shell is (after `cd`), and the connection's event log says so |
+| `terminal-folder.spec.ts` | "Terminal folder" goes where the shell is now: after `cd`, `cd -` and a relative `cd` |
+| `terminal-folder.spec.ts` | a program in front of the shell (htop): the start folder; the button stays and says why; after Ctrl+C it goes there |
+| `terminal-folder.spec.ts` | the linked file manager opens where the shell is, and its "Terminal folder" button follows a later `cd` |
+| `terminal-folder.spec.ts` | the session switch off: the initial remote folder, not asked; the button still asks |
+| `terminal-folder.spec.ts` | the terminal's folder wins over the initial remote folder; one that can't be listed falls back to it |
 | `file-manager.spec.ts` | navigates the server: open, back, forward, up, Home, a typed path (Ctrl+L / ⌘L) |
 | `file-manager.spec.ts` | copies with F5 both ways and moves with F6 (the "move" tag, "All done") |
 | `file-manager.spec.ts` | a conflict asks (Overwrite); the toolbar choice "skip" answers without asking |

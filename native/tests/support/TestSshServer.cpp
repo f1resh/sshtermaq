@@ -337,10 +337,12 @@ int onExec(ssh_session, ssh_channel, const char* command, void* ud) {
     const std::string c = command ? command : "";
     TestSshServer::Impl* s = ch->conn->server;
     s->event("exec:" + c);
+    if (s->opts.refuseExec) return -1;
     if (!s->opts.execShell.empty()) {
         ch->mode = ChannelState::Mode::ExecProc;
         try {
-            ch->proc = ExecProcess::spawn(s->opts.execShell, s->opts.execCwd.empty() ? s->opts.sftpRoot : s->opts.execCwd, c);
+            ch->proc = ExecProcess::spawn(s->opts.execShell, s->opts.execCwd.empty() ? s->opts.sftpRoot : s->opts.execCwd,
+                                          s->opts.execPrefix + c);
         } catch (const std::exception& e) {
             ch->mode = ChannelState::Mode::Exec;
             queue(ch, std::string("cannot run: ") + e.what() + "\n");

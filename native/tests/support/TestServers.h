@@ -45,6 +45,10 @@ struct TestSshServerOptions {
      */
     std::filesystem::path execShell;
     std::filesystem::path execCwd;
+    /** Put before every exec command run through execShell (e.g. "PATH=/fake/bin:$PATH; " for stand-in tools). */
+    std::string execPrefix;
+    /** Refuse every exec request (the channel request fails), like an sftp-only account. */
+    bool refuseExec = false;
     /**
      * Like OpenSSH before 7.2: only the `ssh-rsa` host key type (set hostKeyType "rsa"), and only `ssh-rsa` in
      * server-sig-algs, so a client can sign in with an RSA key only by signing with SHA-1.

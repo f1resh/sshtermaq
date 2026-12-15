@@ -125,6 +125,8 @@ export interface FilePaneProps {
   readOnly?: boolean;
   /** No Permissions column (S3). */
   noPermissions?: boolean;
+  /** More toolbar buttons, after Home (the remote side of a file manager opened from a terminal: Terminal folder). */
+  toolButtons?: ReactNode;
 }
 
 const READ_ONLY_TEXT = 'Buckets are created, renamed and deleted in the provider’s console';
@@ -151,7 +153,7 @@ function ItemIcon({ item }: { item: FileItem }) {
 }
 
 export const FilePane = forwardRef<FilePaneHandle, FilePaneProps>(function FilePane(props, ref) {
-  const { side, source, title, badge, path, onNavigate, active, onActivate, showHidden, bookmarks, onToggleBookmark, ops, placeholder, dragFrom } =
+  const { side, source, title, badge, path, onNavigate, active, onActivate, showHidden, bookmarks, onToggleBookmark, ops, placeholder, dragFrom, toolButtons } =
     props;
   const locked = !!props.readOnly;
   const P = pathsOf(side);
@@ -643,6 +645,7 @@ export const FilePane = forwardRef<FilePaneHandle, FilePaneProps>(function FileP
         <IconButton size="sm" label="Home" onClick={() => void goHome()} disabled={!source}>
           <Home size={14} />
         </IconButton>
+        {toolButtons}
         <IconButton size="sm" label={`Refresh (${listShortcut('refresh')})`} onClick={refresh} disabled={!source}>
           <RefreshCw size={14} className={cx(loading && 'fm-spin')} />
         </IconButton>

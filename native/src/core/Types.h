@@ -192,12 +192,14 @@ struct SshOptions {
     bool localPortsAcceptAll = false;
     bool remotePortsAcceptAll = false;
     std::string sftpStartPath;
+    /** SFTP opened from a terminal starts in the folder its shell is in, when the server can tell (sftp/ShellFolder.h). */
+    bool sftpFollowShell = true;
     FileProtocol fileProtocol = FileProtocol::Auto;
     std::string localStartPath;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SshOptions, remoteCommand, noShell, allocatePty, compression, kex, ciphers,
                                                 hostKeyAlgorithms, macs, allowSha1Rsa, auth, x11, tunnels, localPortsAcceptAll,
-                                                remotePortsAcceptAll, sftpStartPath, fileProtocol, localStartPath)
+                                                remotePortsAcceptAll, sftpStartPath, sftpFollowShell, fileProtocol, localStartPath)
 
 struct TelnetOptions {
     bool passive = false;

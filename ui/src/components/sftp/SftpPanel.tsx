@@ -18,6 +18,7 @@ import {
   FolderTree,
   Home,
   Loader2,
+  LocateFixed,
   RefreshCw,
   Upload,
   X
@@ -31,6 +32,7 @@ import { isFinal, useFiles } from '@/components/files/filesStore';
 import { listAction, listShortcut, ownKeys, type ListAction } from '@/components/files/listKeys';
 import { fmtDate, fmtSize, nameError, remote, sortItems, type FileItem, type SortKey } from '@/components/files/paths';
 import { fromRemote } from '@/components/files/sources';
+import { chooseStartFolder, defaultRemoteFolder, followsShell, goToTerminalFolder, terminalFolder } from '@/components/files/startFolder';
 import { finishedText, finishedTitle } from '@/components/files/transferTimes';
 import { useSettings } from '@/store/data';
 import { confirmDialog, inputDialog } from '@/store/ui';
@@ -73,6 +75,7 @@ export function SftpPanel({ paneId, visible, onClose }: SftpPanelProps) {
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: 'name', asc: true });
   const [dragOver, setDragOver] = useState(false);
   const [chmodItem, setChmodItem] = useState<FileItem | null>(null);
+  const [probing, setProbing] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
 
   const transfers = useFiles(useShallow((s) => (sftpId ? Object.values(s.transfers).filter((t) => t.sftpId === sftpId) : [])));
@@ -80,25 +83,32 @@ export function SftpPanel({ paneId, visible, onClose }: SftpPanelProps) {
   const uploadsDone = useFiles((s) => Object.values(s.transfers).filter((t) => t.sftpId === sftpId && t.direction === 'upload' && t.state === 'done').length);
 
   /* ---- session on the terminal's connection ---- */
+  const pathRef = useRef(path);
+  pathRef.current = path;
   useEffect(() => {
     if (!connected || !pane) return;
     let id: string | null = null;
     let alive = true;
     setError('');
     setLoading(true);
+    // After a reconnect, stay in the folder that was open; the first time, start where the terminal is (asked while
+    // the file session opens), else in the session's initial folder or home.
+    const kept = pathRef.current;
+    const shell = !kept && followsShell(pane.session) ? terminalFolder(pane.connId) : Promise.resolve(null);
     api.sftp
       .open(pane.connId, { fileProtocol: pane.session.ssh.fileProtocol, parallelTransfers: fs.parallelTransfers })
-      .then((r) => {
+      .then(async (r) => {
         if (!alive) {
           api.sftp.close(r.sftpId);
           return;
         }
         id = r.sftpId;
+        const start = kept || chooseStartFolder(pane.session, r.home, await shell);
+        if (!alive) return;
         setSftpId(r.sftpId);
         setProtocol(r.protocol);
         setHome(r.home);
-        // After a reconnect, stay in the folder that was open.
-        setPath((cur) => cur || pane.session.ssh.sftpStartPath || r.home);
+        setPath(start);
       })
       .catch((e) => {
         setError(errorText(e));
@@ -136,10 +146,11 @@ export function SftpPanel({ paneId, visible, onClose }: SftpPanelProps) {
   );
   const refresh = () => load(path);
 
-  // A new file session (first open, or after a reconnect): list the folder; if it is gone, the start folder.
+  // A new file session (first open, or after a reconnect): list the folder; if it is gone (or the terminal's can't be
+  // listed), the session's start folder.
   useEffect(() => {
     if (!sftpId || !path || !pane) return;
-    const start = pane.session.ssh.sftpStartPath || home;
+    const start = defaultRemoteFolder(pane.session, home);
     void load(path).then((ok) => {
       if (!ok && path !== start) void load(start);
     });
@@ -388,6 +399,17 @@ export function SftpPanel({ paneId, visible, onClose }: SftpPanelProps) {
             </IconButton>
             <IconButton size="sm" label="Home" onClick={() => void load(home)}>
               <Home size={14} />
+            </IconButton>
+            <IconButton
+              size="sm"
+              label="Terminal folder"
+              disabled={probing}
+              onClick={() => {
+                setProbing(true);
+                void goToTerminalFolder(pane.connId, (p) => void load(p)).finally(() => setProbing(false));
+              }}
+            >
+              <LocateFixed size={14} />
             </IconButton>
             <IconButton size="sm" label="Refresh (F5)" onClick={() => void refresh()}>
               <RefreshCw size={14} className={cx(loading && 'sftp__spin')} />

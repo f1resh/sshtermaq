@@ -89,6 +89,7 @@ export function createDefaultSession(overrides: Partial<SessionConfig> = {}): Se
       localPortsAcceptAll: false,
       remotePortsAcceptAll: false,
       sftpStartPath: '',
+      sftpFollowShell: true,
       fileProtocol: 'auto',
       localStartPath: ''
     },

@@ -94,6 +94,14 @@ export function SshSection() {
             onChange={(v) => update((d) => void (d.ssh.fileProtocol = v))}
           />
         </FormField>
+        <div className="dlg-rows">
+          <ToggleRow
+            label="Open in the terminal's folder"
+            description="SFTP opened from a terminal starts where its shell is (Linux, macOS and BSD servers). Otherwise, or while a program runs in the terminal, it starts in the initial remote folder."
+            checked={s.sftpFollowShell !== false}
+            onChange={(v) => update((d) => void (d.ssh.sftpFollowShell = v))}
+          />
+        </div>
         <FormField label="Initial remote folder" hint="Leave empty to start in the home folder">
           <TextInput
             className="mono-input"

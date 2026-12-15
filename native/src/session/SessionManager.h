@@ -37,6 +37,8 @@ public:
     void special(const std::string& connId, const std::string& commandId);
     std::vector<SpecialCommandDef> specials(const std::string& connId) const;
     std::vector<EventLogEntry> eventLog(const std::string& connId) const;
+    /** Adds a line to a connection's event log (shown in its Event Log, and in the app log when a warning or error). */
+    void logEvent(const std::string& connId, LogLevel level, const std::string& message);
     void respondPrompt(const std::string& promptId, const PromptResponse& response);
 
     /** Live transport for a connection (nullptr if unknown/closed). Used by SFTP. */

@@ -245,6 +245,18 @@ the terminal it was opened from (`linkedPaneId`, no second login) or on a connec
 of the session (`noShell`, no tunnels / X11 / agent forwarding) opened by `ui/src/components/files/filesConn.ts`.
 On that connection `sftp:open` picks the protocol (`ssh.fileProtocol`: auto = SFTP, falling back to SCP).
 
+Opened from a terminal (the panel, a linked file manager), the server side starts in the folder the terminal's shell
+is in (`ssh.sftpFollowShell`, on by default; `ui/src/components/files/startFolder.ts`), else in `ssh.sftpStartPath`,
+else home; a start folder that doesn't list falls back the same way. `sftp:shellFolder {connId}` (`sftp/ShellFolder`)
+asks the server with one exec channel on that connection (`exec sh -c '<one-line script>'`, so `$PPID` is the
+connection's sshd process whatever the login shell): the terminal's shell is sshd's only child with a terminal
+(tpgid > 0 in `ps -A -o pid= -o ppid= -o tpgid= -o comm=`), the leader of that terminal's foreground group must be a
+known shell (so a shell at its prompt, nested shells included; mc / tmux / vim / `su` / a running command are not),
+and its folder comes from `/proc/<pid>/cwd`, else `lsof -Fn`. The answer is read between marker lines (`~/.bashrc`
+may print first) within 2 s; anything else is `{reason}`, never an error, and both go to the connection's event log
+(`SessionManager::logEvent`). Only asked on open and by the "Terminal folder" button: the panel does not follow `cd`.
+`ExecChannel` (one command on an exec channel, bounded steps on the connection thread) is shared with `ScpFs`.
+
 Native layering (`native/src/sftp`):
 
 - `RemoteFs` — protocol-neutral remote file access. `SftpFs` (libssh sftp, pipelined `RemoteFile`) and `ScpFs`
@@ -270,7 +282,8 @@ Native layering (`native/src/sftp`):
   Explorer / Finder dropped on a pane or the SFTP panel come in through `files:pathsForFiles`.
 
 Tests: `native/tests/sftp` (transfers, conflicts, resume, move, find, sync, edit, SCP against real GNU `ls` and
-OpenSSH `scp` run through Git for Windows' `sh.exe` by the test server), `native/tests/platform/win/ui` (local
+OpenSSH `scp` run through Git for Windows' `sh.exe` by the test server; the terminal folder script run by that shell
+with stand-in `ps` / `readlink` / `lsof` describing a server's processes), `native/tests/platform/win/ui` (local
 files, drag & drop of local files). `st_testserver --sftp off --exec-shell git` serves an SCP-only server.
 
 ## S3 storage

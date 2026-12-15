@@ -62,6 +62,7 @@ import type {
   SftpEntry,
   SftpOpenOptions,
   SftpOpenResult,
+  ShellFolderResult,
   Snippet,
   SnippetImportResult,
   SnippetList,
@@ -171,6 +172,12 @@ export interface Api {
    */
   sftp: {
     open(connId: string, opts?: SftpOpenOptions): Promise<SftpOpenResult>;
+    /**
+     * The folder the shell of SSH connection connId is in, asked of the server (one short exec on that connection;
+     * answers within about 2 s). A reason instead when it can't be known for sure: a program in front of the shell,
+     * a server that can't tell. Noted in the connection's event log.
+     */
+    shellFolder(connId: string): Promise<ShellFolderResult>;
     list(sftpId: string, path: string): Promise<SftpEntry[]>;
     /** null when the path does not exist. Follows symlinks. */
     stat(sftpId: string, path: string): Promise<SftpEntry | null>;
@@ -472,6 +479,7 @@ export const API_SCHEMA = {
   },
   sftp: {
     open: 'invoke',
+    shellFolder: 'invoke',
     list: 'invoke',
     stat: 'invoke',
     realpath: 'invoke',

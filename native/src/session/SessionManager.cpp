@@ -864,6 +864,10 @@ std::vector<SpecialCommandDef> SessionManager::specials(const std::string& connI
     return c ? c->specials() : std::vector<SpecialCommandDef>{};
 }
 
+void SessionManager::logEvent(const std::string& connId, LogLevel level, const std::string& message) {
+    if (auto c = impl_->find(connId)) c->onLog(level, message);
+}
+
 std::vector<EventLogEntry> SessionManager::eventLog(const std::string& connId) const {
     auto c = impl_->find(connId);
     return c ? c->eventLog() : std::vector<EventLogEntry>{};

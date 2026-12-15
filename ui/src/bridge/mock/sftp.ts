@@ -14,7 +14,7 @@ import type {
   TransferOptions,
   TransferProgress
 } from '@shared/types';
-import { mockConnProtocol } from './conn';
+import { mockConnProtocol, setMockDirResolver } from './conn';
 import type { MockContext } from './index';
 import { mockLocal, mockLocalFs, touchLocalDir } from './local';
 
@@ -287,6 +287,11 @@ export function registerSftpMocks(ctx: MockContext): void {
   const s3Ids = new Set<string>();
   /** The file system of a file session: the bucket tree for S3 sessions. */
   const fsOf = (id: string) => (s3Ids.has(id) ? s3Fs : sftpFs);
+  // The demo shell's `cd` goes to folders of this server.
+  setMockDirResolver((arg, cwd) => {
+    const p = normalize(arg, cwd);
+    return sftpFs.lookup(p)?.type === 'dir' ? p : null;
+  });
   const lfs = mockLocalFs;
   const sessions = new Map<string, string>(); // sftpId -> connId
   const transfers = new Map<string, MockTransfer>();

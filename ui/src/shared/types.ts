@@ -118,6 +118,9 @@ export interface SshOptions {
   remotePortsAcceptAll: boolean;
   /** Initial remote directory of the file manager ('' => home). */
   sftpStartPath: string;
+  /** SFTP opened from a terminal (side panel, linked file manager) starts in the folder the shell is in, when the server
+   *  can tell (a shell at its prompt on Linux, macOS, BSD); otherwise in sftpStartPath. */
+  sftpFollowShell: boolean;
   /** File manager protocol: 'auto' tries SFTP and falls back to SCP. */
   fileProtocol: FileProtocol;
   /** Initial local folder of the file manager ('' => last used, else Documents). */
@@ -818,6 +821,9 @@ export interface SftpOpenOptions {
   /** Parallel transfers for this connection (1-6, default 2). */
   parallelTransfers?: number;
 }
+
+/** The folder the shell of an SSH terminal is in (sftp.shellFolder): a path, or why it isn't known. */
+export type ShellFolderResult = { path: string; reason?: undefined } | { path?: undefined; reason: string };
 
 export interface SftpOpenResult {
   sftpId: string;
