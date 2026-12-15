@@ -91,6 +91,7 @@ and files in them are made up.
 | Where | How | Updates |
 |---|---|---|
 | **Microsoft Store** (Windows 10 1809+ / 11) | [SSHTermaq in the Microsoft Store](https://apps.microsoft.com/detail/9PPK5DXCRQRC) | automatic, by the Store |
+| **winget** (Windows 10 1809+ / 11) | `winget install f1resh.SSHTermaq` | `winget upgrade f1resh.SSHTermaq` |
 | **Homebrew** (macOS 12+) | `brew install --cask f1resh/tap/sshtermaq` | `brew upgrade --cask sshtermaq` |
 | **GitHub** (Windows and macOS) | the files of the [latest release](https://github.com/f1resh/sshtermaq/releases/latest), below | download the new version and install it over the old one |
 
@@ -100,13 +101,17 @@ From the command line:
 # macOS (Homebrew)
 brew install --cask f1resh/tap/sshtermaq
 
+# Windows (winget): the installer from GitHub
+winget install f1resh.SSHTermaq
+
 # Windows: the Microsoft Store version, through winget
 winget install --id 9PPK5DXCRQRC --source msstore
 ```
 
 Updating keeps your sessions and settings. Use one way per PC: the Store version and the installer from GitHub are
-separate installations, each with its own entry in the Windows app list. Homebrew picks the Apple silicon or Intel
-build by itself.
+separate installations, each with its own entry in the Windows app list. `winget install f1resh.SSHTermaq` runs the
+installer from GitHub, for all users (Windows asks for administrator rights once). Homebrew picks the Apple silicon or
+Intel build by itself.
 
 ### From GitHub
 
