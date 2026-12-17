@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <iterator>
 #include <map>
 #include <thread>
 
@@ -247,7 +248,9 @@ TEST_CASE("folder, several files at once: errors and cancelling", "[sftp][transf
     for (int i = 0; i < 100; ++i) spit(r / "dir" / ("f" + std::to_string(1000 + i)), content(50000, static_cast<unsigned>(i)));
 
     SECTION("the first error stops the folder, with nothing half done") {
-        fs::create_directories(l / "dir" / "f1010");  // a folder where a file should go
+        // A folder where the 11th file should go. The server lists the folder in the file system's order, which is by name
+        // on NTFS but not on APFS.
+        fs::create_directories(l / "dir" / std::next(fs::directory_iterator(r / "dir"), 10)->path().filename());
         const Json p = f.waitDone(f.download("/dir", l));
         CHECK(p["state"] == "error");
         CHECK(p["error"].get<std::string>().find("is a folder") != std::string::npos);
