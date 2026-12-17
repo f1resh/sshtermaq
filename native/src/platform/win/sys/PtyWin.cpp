@@ -4,10 +4,12 @@
 // Its output pipe only ends once the console is closed: after the program exits, finishOutput() closes it (on older
 // Windows 10, ClosePseudoConsole waits until the output has been read, so read() must keep running meanwhile).
 // A job object (KILL_ON_JOB_CLOSE) holds the program and everything it starts.
+// A program that runs as administrator has its pseudo console in a helper process instead (ElevatedPty.h).
 #include "platform/sys/Pty.h"
 
 #include "platform/detail/WinApi.h"
 #include "platform/sys/Errors.h"
+#include "platform/win/sys/ElevatedPty.h"
 #include "platform/win/sys/WinText.h"
 
 #include <algorithm>
@@ -111,6 +113,7 @@ struct Pty::Impl {
     HANDLE job = nullptr;
     std::mutex consoleMutex;  // console: resize vs close
     bool consoleClosed = false;
+    std::unique_ptr<ElevatedPty> elevated;  // instead of all of the above
 
     void closeConsole() {
         PseudoConsole c = nullptr;
@@ -154,6 +157,13 @@ bool Pty::start(const Options& o, std::string& error) {
     if (o.startDir.empty() || !std::filesystem::is_directory(dir, ec)) {
         error = "The start folder \"" + o.startDir + "\" does not exist";
         return false;
+    }
+
+    if (o.elevated && elevation() == Elevation::Prompt) {
+        auto e = std::make_unique<ElevatedPty>();
+        if (!e->start(o, error)) return false;
+        impl_->elevated = std::move(e);
+        return true;
     }
 
     // The console reads inputRead and writes outputWrite; we keep the other ends. Not inheritable: the program gets the
@@ -219,6 +229,7 @@ bool Pty::start(const Options& o, std::string& error) {
 }
 
 std::size_t Pty::read(char* buf, std::size_t size) {
+    if (impl_->elevated) return impl_->elevated->read(buf, size);
     DWORD got = 0;
     const DWORD want = static_cast<DWORD>(std::min<std::size_t>(size, 1u << 20));
     if (!impl_->outputRead || !ReadFile(impl_->outputRead, buf, want, &got, nullptr)) return 0;
@@ -226,6 +237,7 @@ std::size_t Pty::read(char* buf, std::size_t size) {
 }
 
 bool Pty::write(std::string_view bytes) {
+    if (impl_->elevated) return impl_->elevated->write(bytes);
     while (!bytes.empty()) {
         DWORD written = 0;
         const DWORD n = static_cast<DWORD>(std::min<std::size_t>(bytes.size(), 1u << 20));
@@ -236,11 +248,13 @@ bool Pty::write(std::string_view bytes) {
 }
 
 void Pty::resize(int cols, int rows) {
+    if (impl_->elevated) return impl_->elevated->resize(cols, rows);
     std::lock_guard lock(impl_->consoleMutex);
     if (impl_->console && !impl_->consoleClosed) api().resize(impl_->console, size(cols, rows));
 }
 
 ExitStatus Pty::wait() {
+    if (impl_->elevated) return impl_->elevated->wait();
     ExitStatus st;
     if (!impl_->process) return st;
     WaitForSingleObject(impl_->process, INFINITE);
@@ -249,9 +263,12 @@ ExitStatus Pty::wait() {
     return st;
 }
 
-void Pty::finishOutput() { impl_->closeConsole(); }
+void Pty::finishOutput() {
+    if (!impl_->elevated) impl_->closeConsole();  // the helper sends the output to its end before the exit
+}
 
 void Pty::kill() {
+    if (impl_->elevated) return impl_->elevated->kill();
     if (impl_->job) TerminateJobObject(impl_->job, 1);
     else if (impl_->process) TerminateProcess(impl_->process, 1);
 }

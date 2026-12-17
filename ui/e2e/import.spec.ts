@@ -166,4 +166,23 @@ test.describe('import', () => {
     await app.getByRole('menuitem', { name: 'Export JSON…' }).click();
     await expect(toasts).toContainText('.json');
   });
+
+  test('the PuTTY export says what it could not write', async ({ app }) => {
+    const toasts = app.getByRole('status');
+    const exportReg = async (name: string) => {
+      await sessionItem(app, name).click({ button: 'right' });
+      await app.getByRole('menuitem', { name: 'Export to PuTTY .reg…' }).click();
+    };
+    // Only an S3 session: nothing to write.
+    await exportReg('media (S3)');
+    await expect(toasts).toContainText('Export failed');
+    await expect(toasts).toContainText('PuTTY has no local terminals or S3 sessions');
+    // A session whose login has a key stored in Credentials.
+    await sessionItem(app, 'web-01').click({ button: 'right' });
+    await app.getByRole('menuitem', { name: 'Use login' }).hover();
+    await app.getByRole('menuitem', { name: 'deploy@prod (deploy)' }).click();
+    await exportReg('web-01');
+    await expect(toasts).toContainText('Exported, but not everything');
+    await expect(toasts).toContainText('Without a key, as it is in Credentials and not in a file: web-01.');
+  });
 });

@@ -33,7 +33,7 @@ import { canvasDrawsFont } from '@/terminal/canvasFont';
 import { useOffer } from '@/store/updates';
 import { APP_THEMES } from '@/theme/appThemes';
 import { BUILTIN_SCHEMES } from '@/theme/schemes';
-import { BACKDROPS_ENABLED, useSystemDark } from '@/theme/ThemeController';
+import { useBackdropSupport, useSystemDark } from '@/theme/ThemeController';
 import { resolveAppTheme, resolveTerminalScheme } from '@/theme/resolve';
 import { DEFAULT_KEYBINDINGS, newId } from '@shared/defaults';
 import { isMac, osTerms } from '@shared/platform';
@@ -42,7 +42,7 @@ import { AboutContent } from '../about/AboutContent';
 import { ColorSwatches, FormField, NavList, SegmentedControl, Section, SettingRow, Slider, ToggleRow, type NavItem } from '../common/controls';
 import { FontPicker } from '../common/FontPicker';
 import { CredentialsPage } from '../credentials/CredentialsPage';
-import { errorMessage } from '../common/hooks';
+import { CloseGuardContext, errorMessage, useCloseGuard, useCloseGuards } from '../common/hooks';
 import { SchemeCard } from '../common/SchemeCard';
 import { ANSI_KEYS, TerminalSample } from '../common/SchemePreview';
 import './settings.css';
@@ -86,15 +86,19 @@ export function SettingsDialog({ initialSection, onClose }: { initialSection?: s
     data: <DataPage />,
     about: <AboutContent updates />
   };
+  // Escape first closes what is open in the page (a list of suggestions, recording a key), the X always the dialog.
+  const { registry, guardedClose } = useCloseGuards(onClose);
   return (
-    <Modal open title="Settings" onClose={onClose} width={980} height={700} bodyClassName="dlg-body--flush">
-      <div className="dlg-split">
-        <div className="dlg-split__nav">
-          <NavList items={nav} active={section} onSelect={(id) => setSection(id as SectionId)} ariaLabel="Settings sections" />
+    <CloseGuardContext.Provider value={registry}>
+      <Modal open title="Settings" onClose={onClose} onEscape={guardedClose} width={980} height={700} bodyClassName="dlg-body--flush">
+        <div className="dlg-split">
+          <div className="dlg-split__nav">
+            <NavList items={nav} active={section} onSelect={(id) => setSection(id as SectionId)} ariaLabel="Settings sections" />
+          </div>
+          <div className="dlg-split__content settings-content">{content[section]}</div>
         </div>
-        <div className="dlg-split__content settings-content">{content[section]}</div>
-      </div>
-    </Modal>
+      </Modal>
+    </CloseGuardContext.Provider>
   );
 }
 
@@ -128,6 +132,7 @@ function ThemeCard({ id, label, active, onSelect }: { id: string; label: string;
 
 function AppearancePage() {
   const [s, update] = useSettingsState();
+  const backdrops = useBackdropSupport();
   const a = s.appearance;
   return (
     <>
@@ -144,17 +149,24 @@ function AppearancePage() {
         <ColorSwatches value={a.accentColor} onChange={(accentColor) => update({ appearance: { accentColor } })} noneLabel="Theme default" />
       </Section>
       <Section title="Window">
-        {/* Windows only: the macOS window has no such backdrop (HostWindowMac ignores the setting). Hidden while
-            BACKDROPS_ENABLED is off. */}
-        {!isMac && BACKDROPS_ENABLED && (
-          <SettingRow label="Background material" description="Mica and Acrylic use the Windows 11 translucent window backdrop.">
+        {/* Windows only: the macOS window has no such backdrop (HostWindowMac ignores the setting). */}
+        {!isMac && (
+          <SettingRow
+            label="Background material"
+            description={
+              backdrops
+                ? 'Title bar, sidebar and status bar: Mica is tinted by the desktop picture, Acrylic blurs what is behind the window. Windows shows a plain color while the window is inactive or its transparency effects are off.'
+                : 'Mica and Acrylic need Windows 11 22H2 or later.'
+            }
+          >
             <SegmentedControl
-              value={a.backgroundMaterial}
+              ariaLabel="Background material"
+              value={backdrops ? a.backgroundMaterial : 'none'}
               onChange={(backgroundMaterial) => update({ appearance: { backgroundMaterial } })}
               options={[
                 { value: 'none', label: 'Solid' },
-                { value: 'mica', label: 'Mica' },
-                { value: 'acrylic', label: 'Acrylic' }
+                { value: 'mica', label: 'Mica', disabled: !backdrops },
+                { value: 'acrylic', label: 'Acrylic', disabled: !backdrops }
               ]}
               size="sm"
             />
@@ -413,6 +425,7 @@ function KeybindingsPage() {
     return new Set([...byChord.values()].filter((v) => v.length > 1).flat());
   }, [bindings]);
 
+  useCloseGuard(!!recording, () => setRecording(null));
   useEffect(() => {
     if (!recording) return;
     const onKey = (e: KeyboardEvent) => {

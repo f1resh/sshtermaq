@@ -131,6 +131,33 @@ page (its request ids start at 1 again). The page keeps its workspace in the hos
 never on disk); the new page asks `app:takeReloadInfo` once, reopens those tabs with new connections and says so.
 Taking over the live connections instead is planned for 1.3.0 ([notes/v1.3.0.md](notes/v1.3.0.md)).
 
+**Administrator terminals (Windows).** Windows elevates processes, not terminals, so a local terminal with
+`local.elevated` runs in a helper: the app starts its own executable again through the administrator prompt
+(`SSHTermaq.exe --admin-terminal <pipe>`, no window), and that process hosts the ConPTY and exchanges input, output, size
+and exit code over a named pipe (`platform/win/sys/ElevatedPty.h`, behind `sys::pty::Options::elevated`; the transport
+and the UI see an ordinary local terminal). One helper and one prompt per terminal; the helper ends with it and when the
+app goes away. Only elevated administrators can open the pipe, the app talks only to the process it started, and the
+helper only to its own executable. **Accepted risk:** the app's window belongs to a normal process, so other programs of
+the same user could control it and, through it, the administrator's shell. Windows Terminal avoids this by not mixing
+the two in a window; Windows' `sudo` (inline) and gsudo accept it, as here. So nothing is elevated without being asked
+for, a restored tab waits for Enter, and the terminal is marked in the tab, the pane and the status bar. When the app
+itself runs as administrator no helper is needed and every local terminal is marked (`app:info`'s `adminTerminals`).
+
+**Keyboard focus.** `ui/src/terminal/terminalFocus.ts`: the active terminal takes the keyboard when the window comes to
+the front and when a menu closes and leaves it nowhere; not from a dialog, a menu or a text field.
+
+**Mica / Acrylic (Windows 11 22H2+).** `HostWindowWin::applyBackdrop` sets the DWM backdrop and extends the frame over
+the whole window; the web view's background is transparent, so the backdrop shows where the page is translucent
+(`withMaterial` in `ui/src/theme/applyTheme.ts`: title bar, status bar and sidebar only). Two rules keep it clean:
+- `WS_SYSMENU` is off while a backdrop shows. Otherwise Windows draws its own window buttons under the page's. The
+  window menu goes with that style, so the window opens it itself (`showWindowMenu`: Alt+Space, the taskbar, a
+  right-click on the title bar).
+- The window itself is painted black, also under the web view. Windows adds its colour to the backdrop, and black
+  counts as transparent; the white painted before the page loads would turn the backdrop light grey.
+
+Full screen has no backdrop. `app:info` says whether the system has backdrops (`backgroundMaterials`); without them the
+saved setting is kept but not applied, and the Settings row says what it needs.
+
 **The version check.** `update:check` (`app/UpdateCheck`, in CoreHandlers) makes one HTTPS request through
 `sys/Http` (WinHTTP / NSURLSession, the system's proxy settings, 10 s, at most 1 MB) for GitHub's
 `repos/f1resh/sshtermaq/releases/latest`, reads the tag strictly as N.N.N (drafts and pre-releases are not offered),
@@ -412,4 +439,4 @@ Known gaps: GSSAPI, SSH-1, SUPDUP, bare ssh-connection, SSH certificates, connec
 - [x] PSFTP/PSCP → SFTP side panel + file manager tab (WinSCP-style): local + server panes, SFTP with SCP fallback, copy/move (F5/F6, drag & drop between the panes and in from Explorer, local files out), conflicts (ask/overwrite/newer/skip/resume/rename), resume, edit with auto-upload, synchronize, find, bookmarks, chmod; PuTTYgen → keygen/convert/inspect; Pageant → agent support
 - [x] Import: PuTTY registry sessions + Default Settings + SSH host keys, .reg files, export to .reg; ~/.ssh/config; OpenSSH known_hosts; JSON backup
 - [x] CLI: `-ssh -telnet -rlogin -raw -serial [user@]host -P -l -pw -i -load -L -R -D -A -a -X -x -C -4 -6 -N -m -sercfg`, `sftp://` / `scp://` URLs
-- [x] Modern: tabs (reorder, colours, rename, title from terminal / session name / host), split panes, broadcast input, command palette, quick connect, sidebar (folders, search, drag & drop), app themes + terminal schemes, Mica (off since 1.1.0, see v1.2.0 plan), settings UI, custom keybindings, reconnect, workspace restore, find, zoom, portable mode
+- [x] Modern: tabs (reorder, colours, rename, title from terminal / session name / host), split panes, broadcast input, command palette, quick connect, sidebar (folders, search, drag & drop), app themes + terminal schemes, Mica / Acrylic on Windows 11, settings UI, custom keybindings, reconnect, workspace restore, find, zoom, portable mode

@@ -1,6 +1,7 @@
 // Local terminal transport: a program in a pseudo-terminal (platform/sys/Pty.h). Three threads: run() starts the
 // program and waits for it to exit, a reader passes its output on, a writer feeds it the queued input (writing can
-// block while the program does not read, and Transport::write must not).
+// block while the program does not read, and Transport::write must not). Starting one as administrator takes until the
+// user has answered Windows' prompt: nothing is locked meanwhile, and close() ends the wait.
 #include "transport/LocalTransport.h"
 
 #include "core/Strings.h"
@@ -130,19 +131,41 @@ private:
         const std::string name = localProgramName(o.command);
         if (ctx_.listener) ctx_.listener->onStatus(ConnStatus::Connecting, "Starting " + name);
         log(LogLevel::Info, "Starting " + o.command + " in " + o.startDir);
+        if (ctx_.session.local.elevated) {
+            if (sys::pty::elevation() == sys::pty::Elevation::Unavailable) {
+                fail("Terminals as administrator are only available on Windows; use sudo in a terminal here");
+                return;
+            }
+            if (sys::pty::elevation() == sys::pty::Elevation::Prompt) {
+                o.elevated = true;
+                o.cancelled = [this] {
+                    std::lock_guard lock(mutex_);
+                    return closing_;
+                };
+                log(LogLevel::Info, "As administrator: waiting for the answer to Windows' prompt");
+                if (ctx_.listener) ctx_.listener->onStatus(ConnStatus::Connecting, "Waiting for the administrator prompt");
+            }
+        }
+        bool cancelled = false;
         {
             std::lock_guard lock(mutex_);
-            if (closing_) {
-                fail("Cancelled");
-                return;
-            }
+            cancelled = closing_;
             o.cols = cols_;
             o.rows = rows_;
-            if (!pty_.start(o, error)) {
-                fail(error);
-                return;
-            }
+        }
+        if (cancelled) {
+            fail("Cancelled");
+            return;
+        }
+        if (!pty_.start(o, error)) {
+            fail(error);
+            return;
+        }
+        {
+            std::lock_guard lock(mutex_);
             started_ = true;
+            if (cols_ != o.cols || rows_ != o.rows) pty_.resize(cols_, rows_);  // the window's size changed meanwhile
+            if (closing_) pty_.kill();
         }
         if (ctx_.listener) {
             ctx_.listener->onServerInfo(name);
@@ -211,6 +234,14 @@ private:
 }  // namespace
 
 std::unique_ptr<Transport> makeLocalTransport(TransportContext ctx) { return std::make_unique<LocalTransportImpl>(std::move(ctx)); }
+
+const char* adminTerminals() {
+    switch (sys::pty::elevation()) {
+        case sys::pty::Elevation::Prompt: return "prompt";
+        case sys::pty::Elevation::Always: return "always";
+        default: return "none";
+    }
+}
 
 std::vector<LocalShellInfo> listLocalShells() {
     std::vector<LocalShellInfo> out;

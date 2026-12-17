@@ -52,11 +52,26 @@ test.describe('snippets', () => {
     await expect(snippetItem(app, 'Disk usage')).toBeVisible();
     await expect(app.getByRole('tree', { name: 'Sessions' })).toHaveCount(0);
     await expect(app.getByRole('complementary', { name: 'Snippets' })).toBeVisible();
+    await expect(sidebarTab(app, 'Snippets')).toHaveAttribute('title', /^Snippets \(.+\)$/);   // the shortcut
     await app.reload();
     await expect(snippetsTree(app)).toBeVisible({ timeout: 15_000 });
     await expect(sidebarTab(app, 'Snippets')).toHaveAttribute('aria-selected', 'true');
     await sidebarTab(app, 'Sessions').click();
     await expect(sessionItem(app, 'web-01')).toBeVisible();
+  });
+
+  test('the shortcut switches Sessions and Snippets, and opens a hidden sidebar on Snippets', async ({ app, os }) => {
+    const keys = os === 'darwin' ? 'Alt+Meta+KeyS' : 'Alt+Shift+KeyS';
+    await expect(sessionItem(app, 'web-01')).toBeVisible();
+    await app.keyboard.press(keys);
+    await expect(snippetsTree(app)).toBeVisible();
+    await app.keyboard.press(keys);
+    await expect(sessionItem(app, 'web-01')).toBeVisible();
+
+    await app.getByRole('button', { name: 'Hide the session sidebar' }).click();
+    await expect(app.getByRole('complementary')).toHaveCount(0);
+    await app.keyboard.press(keys);
+    await expect(snippetsTree(app)).toBeVisible();
   });
 
   test('without a terminal tab the snippets are greyed out and clicking one says why', async ({ app }) => {

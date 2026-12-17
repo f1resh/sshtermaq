@@ -1644,6 +1644,9 @@
   color: var(--danger, var(--text-muted));
   font-size: var(--fs-sm);
 }
+.vault-table {
+  container: vault-table / inline-size;  /* narrow: see the @container rules below */
+}
 .vault-table .vault-row {
   display: grid;
   /* Name, type, fingerprint (cut short anyway), where (room for "Passphrase remembered":
@@ -1707,6 +1710,67 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* Not enough room for every column: first the fingerprint goes, then each row becomes three lines
+   (name and buttons, type or user and "used by", where or "signs in with"), so the buttons always show.
+   The widths are the columns' smallest ones with the gaps and the row's padding. */
+@container vault-table (max-width: 707px) {
+  .vault-table .vault-row {
+    grid-template-columns: minmax(110px, 1.3fr) 76px minmax(156px, 1.4fr) 84px 128px;
+  }
+  .vault-row .vault-fp {
+    display: none;
+  }
+}
+@container vault-table (max-width: 617px) {
+  .vault-table .vault-row {
+    grid-template: 'name actions' 'sub used' 'more more' / minmax(0, 1fr) auto;
+    gap: 2px 10px;
+  }
+  .vault-table .vault-row.dlg-table__head {
+    display: none;
+  }
+  .vault-row .vault-name {
+    grid-area: name;
+  }
+  .vault-row .vault-actions {
+    grid-area: actions;
+  }
+  .vault-row .vault-sub {
+    grid-area: sub;
+  }
+  .vault-row .vault-used {
+    grid-area: used;
+    text-align: right;
+  }
+  .vault-row .vault-where {
+    grid-area: more;
+  }
+}
+@container vault-table (max-width: 563px) {
+  .vault-table .vault-login-row {
+    grid-template: 'name actions' 'sub used' 'more more' / minmax(0, 1fr) auto;
+    gap: 2px 10px;
+  }
+  .vault-table .vault-login-row.dlg-table__head {
+    display: none;
+  }
+  .vault-login-row .vault-name {
+    grid-area: name;
+  }
+  .vault-login-row .vault-actions {
+    grid-area: actions;
+  }
+  .vault-login-row .vault-sub {
+    grid-area: sub;
+  }
+  .vault-login-row .vault-used {
+    grid-area: used;
+    text-align: right;
+  }
+  .vault-login-row .vault-signs {
+    grid-area: more;
+  }
 }
 .vault-source__buttons {
   display: flex;

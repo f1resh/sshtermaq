@@ -4,7 +4,7 @@
  *   node scripts/app.mjs --steps scripts/checks/update-check.mjs           (Windows: build\vs\Debug\SSHTermaq.exe)
  *   node scripts/app.mjs --steps scripts/checks/update-check.mjs           (macOS: the Debug build in build/mac-*)
  *
- * Cases U-02, U-04, U-05, U-07 and U-08 of the 1.2.0 manual tests (docs/notes/v1.2.0-manual-tests.xlsx), with real
+ * Cases U-02, U-04, U-05, U-07 and U-08 of the 1.2.0 manual tests (docs/notes/release/v1.2.0/v1.2.0-manual-tests.xlsx), with real
  * restarts on one data folder:
  * - U-02: a dot on the sidebar's Settings button; it opens Settings at About, which has its dot and the notice;
  * - U-04: "Remind me tomorrow" hides the chip and the dot, also after a restart (About still names the version);

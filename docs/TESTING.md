@@ -10,10 +10,10 @@ them depends on another.
 
 | Part | What it tests | Framework | Where | Automated | Size | Run time |
 |---|---|---|---|---|---|---|
-| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, S3 (signing, sign-in, the HTTP client, the S3 file system), proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files), the version check, snippets (storage, tags, export and import), the folder of an SSH terminal's shell | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 13 suites, 362 test cases | about 2 minutes |
-| **UI unit tests** | pure TypeScript logic of the React UI: keyboard mapping, quick connect parser, file manager paths and shortcuts, tab titles and persistence, pane closing, SFTP panel, focus and sidebar actions, built-in themes and colour schemes, version and build id in About, the macOS key bindings and menu bar, UI errors reported to the app log; the bridge contract between the UI, the native host and the mock backend; local terminal labels, sessions, restore, quick connect and reported folders; tab and pane names; the .DS_Store default per system; finished transfers' times; the font picker's lists; Credentials (which sessions and logins use a key or a login, how a login signs in, names; unlocking and retrying when they are locked; what an import did); the tabs a reloaded window gets back; host names (the cases shared with the native check); the question before a link connects; imported sessions that run a command on this computer; the s3:// path of a file or folder; the version check (when it asks, what it offers, skip and remind me tomorrow); "Allow old SHA-1 RSA" in saved sessions; the WebGL renderer's font check (DOM for fonts a canvas can't draw); snippets (placeholders, what a run sends and where, why it can't run, tags, the password warning, the tree); where SFTP opened from a terminal starts | Vitest 4 | `ui/src/**/*.test.ts`, next to the code | yes | 31 files, 298 tests | under 2 seconds |
-| **UI browser tests** | the React UI in a real browser (Edge on Windows) against the mock backend, in the Windows and the macOS layout: welcome screen, title bar, session editor, sidebar, command palette, connecting, terminal input and output, quick connect, split panes, restarting after a lost connection, opening local terminals (also from quick connect), download / upload / move under a new name, renaming tabs and panes, names after a restart, the SFTP panel (also starting in the terminal's folder), the two-pane file manager, import and export, the key generator, settings, Credentials (keys, logins, remembered passphrases, the master password, export and import), links asking before they connect, S3 sessions, a changed host key, the version check, old servers that only speak ssh-rsa, snippets | Playwright Test | `ui/e2e/*.spec.ts` | yes | 26 files, 133 tests, each run twice (266, of which 2 macOS-only skip in the Windows layout) | about 6 minutes |
-| **End-to-end and visual checks** | the whole UI, either inside the real app or in a browser against the mock backend | Playwright scripts | `ui/scripts/app.mjs`, `ui/scripts/shot.mjs`, `ui/scripts/checks/` | no, run by hand | `checks/local-terminal.mjs`, `checks/terminal-fonts.mjs`, `checks/reload-and-second-start.mjs`, `checks/update-check.mjs`, `checks/ssh-credentials.mjs`, `checks/s3.mjs`, `checks/s3-aws.mjs` (internet) | seconds to minutes |
+| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, S3 (signing, sign-in, the HTTP client, the S3 file system), proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files), the version check, snippets (storage, tags, export and import), the folder of an SSH terminal's shell | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 13 suites, 372 test cases | about 2 minutes |
+| **UI unit tests** | pure TypeScript logic of the React UI: keyboard mapping, quick connect parser, file manager paths and shortcuts, tab titles and persistence, pane closing, SFTP panel, focus and sidebar actions, built-in themes and colour schemes, version and build id in About, the macOS key bindings and menu bar, UI errors reported to the app log; the bridge contract between the UI, the native host and the mock backend; local terminal labels, sessions, restore, quick connect and reported folders; tab and pane names; the .DS_Store default per system; finished transfers' times; the font picker's lists; Credentials (which sessions and logins use a key or a login, how a login signs in, names; unlocking and retrying when they are locked; what an import did); the tabs a reloaded window gets back; host names (the cases shared with the native check); the question before a link connects; imported sessions that run a command on this computer; the s3:// path of a file or folder; the version check (when it asks, what it offers, skip and remind me tomorrow); "Allow old SHA-1 RSA" in saved sessions; the WebGL renderer's font check (DOM for fonts a canvas can't draw); snippets (placeholders, what a run sends and where, why it can't run, tags, the password warning, the tree); where SFTP opened from a terminal starts | Vitest 4 | `ui/src/**/*.test.ts`, next to the code | yes | 33 files, 307 tests | under 2 seconds |
+| **UI browser tests** | the React UI in a real browser (Edge on Windows) against the mock backend, in the Windows and the macOS layout: welcome screen, title bar, session editor (every field saved), sidebar (sessions and folders), status bar, command palette, connecting, terminal input and output, quick connect, split panes, restarting after a lost connection, opening local terminals (also from quick connect), download / upload / move under a new name, renaming tabs and panes, names after a restart, the SFTP panel (also starting in the terminal's folder), the two-pane file manager, import and export, the key generator, settings (every setting saved), Credentials (keys, logins, remembered passphrases, the master password, export and import), links asking before they connect, S3 sessions, a changed host key, the version check, old servers that only speak ssh-rsa, snippets | Playwright Test | `ui/e2e/*.spec.ts` | yes | 33 files, 203 tests, each run twice (406, of which 9 skip because they are for the other system) | about 13 minutes |
+| **End-to-end and visual checks** | the whole UI, either inside the real app or in a browser against the mock backend | Playwright scripts | `ui/scripts/app.mjs`, `ui/scripts/shot.mjs`, `ui/scripts/checks/` | no, run by hand | `checks/local-terminal.mjs`, `checks/terminal-fonts.mjs`, `checks/reload-and-second-start.mjs`, `checks/update-check.mjs`, `checks/backdrop.mjs`, `checks/ssh-credentials.mjs`, `checks/s3.mjs`, `checks/s3-aws.mjs` (internet) | seconds to minutes |
 
 The browser tests cover the main screens and dialogs, not yet the host key and password prompts or the color scheme
 editor. There is no CI: tests run when a developer runs them, or through the build scripts:
@@ -91,10 +91,11 @@ by `cmake/EmbedUi.cmake`), so loading the embedded UI is tested against the real
 
 ### UI coverage
 
-`npm run coverage` (in `ui`, about 6 minutes) runs the unit tests and the browser tests with coverage and prints the
+`npm run coverage` (in `ui`, about 20 minutes) runs the unit tests and the browser tests with coverage and prints the
 UI's line coverage by area: unit tests, browser tests and both (`ui/scripts/coverage.mjs`; the browser part is recorded
 by `e2e/fixtures.ts` when `PW_COV` is set). `npm run coverage -- --report` prints the last table again. Output in
-`ui/coverage/` (`summary.md`, `summary.json`; not in git). 2026-11-14: 69 % of 6,546 lines.
+`ui/coverage/` (`summary.md`, `summary.json`; not in git). 2026-12-16: 83 % of 8,009
+lines (unit tests 19 %, browser tests 79 %).
 
 ### UI browser tests
 
@@ -114,6 +115,13 @@ by `e2e/fixtures.ts` when `PW_COV` is set). `npm run coverage -- --report` print
   delete them.
 - **Finding elements:** by role and accessible name, as a user sees them (`getByRole('dialog', { name: … })`), not by
   CSS classes. Shared actions are in [e2e/helpers.ts](../ui/e2e/helpers.ts).
+- **Forms:** [e2e/forms.ts](../ui/e2e/forms.ts) describes a field as data: how to change it and which stored value must
+  then change. A test applies a list of them, compares what is stored before and after (a value that changed without
+  being in the list fails the test too), and opens the form again after a restart. A new setting or session field needs
+  one line in `settings-fields.spec.ts` or `session-fields.spec.ts`.
+- **Known bugs:** a test that shows a bug not fixed yet is a `test.fail(…)` with a comment saying what is wrong. It
+  counts as passed while the bug is there and fails ("expected to fail, but passed") once it is fixed; then make it a
+  plain `test(…)`.
 - **Playing the host:** for what only the native host does, the mock offers hooks:
   - `__mockEmit(channel, ...args)` sends an event as the host would (the macOS menu bar's `window:onMenuCommand`);
   - `__mockMenuBar` holds the menu bar the UI last sent;
@@ -210,7 +218,7 @@ TEST_CASE("ssh: password authentication, shell echo and exit code", "[ssh]") {
 
 ## 5. What is tested
 
-### Native tests (362 test cases)
+### Native tests (372 test cases)
 
 347 run by default; `putty: real registry smoke test`, `codepage (Windows): regenerate the tables` and the two `proxy exit child` helpers are hidden. The **Needs** column shows the tool without which a
 test case is skipped. On macOS every suite runs; its `platform_ui` has the macOS local files tests (listed after
@@ -340,7 +348,7 @@ Local echo / line editing, proxy rules, sockets, SOCKS5 handshake, Raw / Telnet 
 | local: closing ends the shell, cleanly and once | `[local]` |  | `local_transport_tests.cpp` |
 | local: a missing start folder fails with a readable reason | `[local]` |  | `local_transport_tests.cpp` |
 
-#### platform — `st_test_platform.exe` (27)
+#### platform — `st_test_platform.exe` (35)
 
 The platform layer's tier 0 (`native/src/platform/sys`): what every OS's implementation must do the same way (files and atomic writes, UTF-8 paths, file names, whether letter case counts in a folder, environment, time, secrets, code pages, registry), the pseudo-terminals of local terminals (`[pty]`: output and exit code, input, resize, environment, a non-ASCII start folder, ending the program with what it started, errors, the shell list; Windows: ConPTY with `cmd.exe`; POSIX: `/bin/sh`, also that the program gets default signal handling), plus each OS's own rules: on Windows NTFS names, the Mark-of-the-Web and the check that the code page tables other OSes use are Windows' own (`[.generate]` rewrites them from Windows); on macOS (33 cases there) APFS names, the Local Network hint of failed connects, private atomic writes, executable types and the quarantine attribute (`[.keychain]` tries the real Keychain), the serial port listing, serial ports driven through a pseudo-terminal (data both ways, exclusive use, a vanished device, settings macOS lacks) and the `SSH_AUTH_SOCK` agent client against OpenSSH's `ssh-agent` (skipped without it). Uses no test servers, so it builds on every OS first. *Kind: unit (file system, pseudo-terminals, ssh-agent).* Source: [native/tests/platform](../native/tests/platform) (`common/` plus the OS's folder).
 
@@ -373,6 +381,14 @@ The platform layer's tier 0 (`native/src/platform/sys`): what every OS's impleme
 | pty (Windows): a missing program or start folder is a readable error | `[platform][pty]` |  | `pty_win_tests.cpp` |
 | pty (Windows): the shell list has Command Prompt and one default | `[platform][pty]` |  | `pty_win_tests.cpp` |
 | pty (Windows): WSL distributions are named without quotes | `[platform][pty]` | wsl.exe keeps quotes as part of the name | `pty_win_tests.cpp` |
+| admin terminal: output, input, size, environment, start folder and exit code | `[platform][pty][admin]` | the helper on a thread of the test; every one of these is skipped when the tests themselves run elevated | `elevated_pty_win_tests.cpp` |
+| admin terminal: a lot of output arrives as from a normal terminal, whole before the end | `[platform][pty][admin]` |  | `elevated_pty_win_tests.cpp` |
+| admin terminal: closing it ends the program and the helper | `[platform][pty][admin]` |  | `elevated_pty_win_tests.cpp` |
+| admin terminal: a missing program or folder is a readable error | `[platform][pty][admin]` |  | `elevated_pty_win_tests.cpp` |
+| admin terminal: the prompt declined, or the wait for it cancelled | `[platform][pty][admin]` |  | `elevated_pty_win_tests.cpp` |
+| admin terminal: only the helper that was started is let in | `[platform][pty][admin]` | another process connects to the pipe first | `elevated_pty_win_tests.cpp` |
+| admin terminal: the real pipe is closed to programs without administrator rights | `[platform][pty][admin]` |  | `elevated_pty_win_tests.cpp` |
+| admin terminal: the helper refuses a pipe that isn't SSHTermaq's | `[platform][pty][admin]` |  | `elevated_pty_win_tests.cpp` |
 
 On macOS, `pty_posix_tests.cpp` has the POSIX counterparts (8): output and exit code, command-line splitting, input / resize / environment / a non-ASCII folder, default signal handling for the program, kill hangs it up, readable errors, the shell list starting with the login shell, and a terminal whose descriptors are numbered above 1024.
 
@@ -416,7 +432,7 @@ found by name; dragging itself needs a mouse and is checked by hand. *Kind: inte
 | dnd (macOS): dropped files are found by the page's names | `[dnd]` |  | `dnd_mac_tests.cpp` |
 | fonts: the installed families, with the monospace ones marked | `[platform][fonts]` |  | `common/ui/fonts_tests.cpp` |
 
-#### putty — `st_test_putty.exe` (13)
+#### putty — `st_test_putty.exe` (15)
 
 PuTTY import/export (registry names, settings mapping, `.reg` files, host keys, the settings files of PuTTY for Unix / macOS) and the `~/.ssh/config` (with macOS's `UseKeychain` and `IgnoreUnknown`) and `known_hosts` importers. *Kind: unit.* Source: [native/tests/putty](../native/tests/putty).
 
@@ -428,6 +444,8 @@ PuTTY import/export (registry names, settings mapping, `.reg` files, host keys, 
 | putty: every mapped setting | `[putty][mapping]` |  | `putty_tests.cpp` |
 | putty: serial settings | `[putty][mapping]` |  | `putty_tests.cpp` |
 | putty: .reg export parses back to equivalent sessions | `[putty][regfile]` |  | `putty_tests.cpp` |
+| putty: the .reg export leaves out local terminals and S3, and names them | `[putty][regfile]` |  | `putty_tests.cpp` |
+| putty: the .reg export of sessions that sign in from Credentials | `[putty][regfile]` |  | `putty_tests.cpp` |
 | putty: ANSI REGEDIT4 files with continuations and host keys | `[putty][regfile]` |  | `putty_tests.cpp` |
 | putty: the settings files of PuTTY for Unix / macOS | `[putty][unix]` |  | `putty_tests.cpp` |
 | ssh config: hosts, wildcards, jump hosts and forwards | `[importers][sshconfig]` |  | `putty_tests.cpp` |
@@ -656,11 +674,11 @@ Self-tests of the fake servers, validated with independent clients (`plink`, `ps
 | TestSshServer serves SFTP to psftp | `[support][plink]` | PuTTY `psftp` | `support_tests.cpp` |
 | TestSshServer honours local forwarding from plink | `[support][plink]` | PuTTY `plink` | `support_tests.cpp` |
 
-### UI unit tests (298 tests)
+### UI unit tests (307 tests)
 
-#### `actions.test.ts` (7)
+#### `actions.test.ts` (8)
 
-UI actions: the SFTP side panel per tab (open, switch, close, forget closed panes), focus after a tab click, and the sidebar button. Source: [ui/src/commands/actions.test.ts](../ui/src/commands/actions.test.ts).
+UI actions: the SFTP side panel per tab (open, switch, close, forget closed panes), focus after a tab click, the sidebar button and the Snippets shortcut. Source: [ui/src/commands/actions.test.ts](../ui/src/commands/actions.test.ts).
 
 | Group | Test |
 |---|---|
@@ -671,6 +689,11 @@ UI actions: the SFTP side panel per tab (open, switch, close, forget closed pane
 | SFTP panel per tab | forgets panels whose tab or pane is gone |
 | focus after clicking a tab | asks the tab's active pane for focus, with a new request every time |
 | sidebar button | shows and hides the session sidebar |
+| Snippets shortcut | switches Sessions and Snippets, and opens a hidden sidebar on Snippets |
+
+#### `exportNotes.test.ts` (3)
+
+What a PuTTY export says about sessions it left out or wrote without their key: nothing when all is in the file, the names, a long list shortened. Source: [ui/src/commands/exportNotes.test.ts](../ui/src/commands/exportNotes.test.ts).
 
 #### `macos.test.ts` (8)
 
@@ -865,9 +888,14 @@ Whether the WebGL renderer can draw the terminal font: a canvas and a page eleme
 | measures the font list at a fixed size and remembers the answer per list |
 | without a canvas or a page it leaves the renderer alone and asks again later |
 
-#### `themes.test.ts` (5)
+#### `store/adminTerminals.test.ts` (4)
 
-Built-in app themes and terminal schemes: every colour present and valid, unique ids, SSHTermaq Neon as the default (with its terminal scheme and readable contrast), "system" and unknown-theme fallback. Source: [ui/src/theme/themes.test.ts](../ui/src/theme/themes.test.ts).
+Which sessions run as administrator (asked for it, or the whole app does; never a server's session), off by default also
+for sessions saved by older versions, the line under a saved session, no WSL.
+
+#### `themes.test.ts` (6)
+
+Built-in app themes and terminal schemes: every colour present and valid, unique ids, SSHTermaq Neon as the default (with its terminal scheme and readable contrast), "system" and unknown-theme fallback; Mica / Acrylic make only the title bar and the sidebar translucent. Source: [ui/src/theme/themes.test.ts](../ui/src/theme/themes.test.ts).
 
 | Group | Test |
 |---|---|
@@ -985,7 +1013,7 @@ shell; a failed question is a reason, not an error; the "Terminal folder" button
 
 Source: [ui/src/components/snippets/snippetModel.test.ts](../ui/src/components/snippets/snippetModel.test.ts).
 
-### UI browser tests (133 tests, each run as `windows` and `macos`; the two marked macOS only skip in the Windows layout)
+### UI browser tests (203 tests, each run as `windows` and `macos`; those marked for one system skip in the other's layout)
 
 Source: [ui/e2e](../ui/e2e).
 
@@ -993,7 +1021,7 @@ Source: [ui/e2e](../ui/e2e).
 |---|---|
 | `welcome.spec.ts` | lists the recent sessions and quick connect |
 | `welcome.spec.ts` | quick connect shows the serial example of the system (`COM3` / `/dev/cu.*`) |
-| `welcome.spec.ts` | title bar: caption buttons and app menu on Windows, none on macOS |
+| `welcome.spec.ts` | title bar: caption buttons and app menu on Windows (without the sidebar and Snippets, which have their own buttons), none on macOS |
 | `welcome.spec.ts` | the sidebar can be hidden and shown again |
 | `session-editor.spec.ts` | shows the session and its categories |
 | `session-editor.spec.ts` | saved password: says what encrypts it on this system (Windows DPAPI / login Keychain) |
@@ -1061,6 +1089,7 @@ Source: [ui/e2e](../ui/e2e).
 | `import.spec.ts` | a .reg file and a JSON backup show their previews |
 | `import.spec.ts` | sessions that run a command on this computer: marked, the command shown, from a file unticked (from this computer's PuTTY ticked), counted above Import |
 | `import.spec.ts` | a session exports to a PuTTY .reg file and to JSON |
+| `import.spec.ts` | the PuTTY export says what it could not write (an S3 session; a key stored in Credentials) |
 | `links.spec.ts` | a link asks before it connects and shows the proxy command; cancelling opens nothing |
 | `links.spec.ts` | a plain command line connects without asking |
 | `links.spec.ts` | "Don't ask again" turns the question off, and the setting turns it back on |
@@ -1072,7 +1101,8 @@ Source: [ui/e2e](../ui/e2e).
 | `settings.spec.ts` | every section opens |
 | `settings.spec.ts` | a theme is applied to the window at once and kept after a restart |
 | `settings.spec.ts` | switches are saved (copy on select, restore tabs enabling "Keep tab and pane names", confirm before deleting) |
-| `settings.spec.ts` | rows only one system has (Option as Meta on macOS; the Mica / Acrylic backdrop is hidden on both while it is off) |
+| `settings.spec.ts` | rows only one system has (Option as Meta on macOS; the Mica / Acrylic background on Windows) |
+| `settings.spec.ts` | the background material is saved; without Windows 11 22H2 only Solid can be chosen and the row says why (Windows only) |
 | `settings.spec.ts` | a new key binding works at once; "Reset to default" brings the old one back |
 | `settings.spec.ts` | the font picker: installed monospace fonts first, missing suggestions greyed (not pickable, "Get it"), a note for a missing font |
 | `credentials.spec.ts` | the page lists stored and linked keys; copy the public key, rename (unique names), delete |
@@ -1084,7 +1114,7 @@ Source: [ui/e2e](../ui/e2e).
 | `credentials-logins.spec.ts` | the page lists logins and how they sign in; new (taken name, no way to sign in, a stored password needed), edit keeps the password, duplicate, delete |
 | `credentials-logins.spec.ts` | a session signs in with a saved login: the key, agent and password settings step aside; the username hint; back to the session's settings; the key's delete question names the login |
 | `credentials-logins.spec.ts` | "Use login" in the sidebar for one session and for every SSH session of a folder; "This session's settings" clears it |
-| `credentials-logins.spec.ts` | long values stay in their columns: an S3 access key as a login's user and the "Passphrase remembered" badge are shown whole at the usual size, a long login name is cut short beside a full-size icon; in a narrow window they are cut short too, never into the next column, with the whole text as tooltip |
+| `credentials-logins.spec.ts` | long values stay in their columns: an S3 access key as a login's user and the "Passphrase remembered" badge are shown whole at the usual size, a long login name is cut short beside a full-size icon; each has the whole text as tooltip; at ten window widths down to 640 px (the smallest) nothing on the page is cut off or overlaps, the fingerprint gives way first, then the rows are stacked, and the buttons work |
 | `credentials-passphrase.spec.ts` | "Forget passphrase" on the page; connecting with the key asks for it with "Remember for this key" (a wrong one asks again), ticked: remembered again; the key's delete question says the passphrase goes too |
 | `credentials-passphrase.spec.ts` | without "Remember for this key" every connection asks again |
 | `credentials-master.spec.ts` | set a master password (too short, the two differ, the warning), Lock now (badge, the page's notice); pasting a key while locked asks "Unlock Credentials" (a wrong one says so) and then adds it |
@@ -1111,7 +1141,8 @@ Source: [ui/e2e](../ui/e2e).
 | `updates.spec.ts` | a Store package: no request, no chip, no Updates section |
 | `sha1rsa.spec.ts` | an old server (the mock's `old-rsa.example.test`): the banner says what to turn on; "Algorithm settings" opens the editor there; the switch shows the weak warning; saved, the session connects |
 | `sha1rsa.spec.ts` | other sessions: the switch is off and nothing is weak |
-| `snippets.spec.ts` | the Sessions / Snippets switch is remembered after a restart |
+| `snippets.spec.ts` | the Sessions / Snippets switch is remembered after a restart; its tooltip shows the shortcut |
+| `snippets.spec.ts` | the shortcut (Alt+Shift+S, ⌥⌘S on macOS) switches Sessions and Snippets, and opens a hidden sidebar on Snippets |
 | `snippets.spec.ts` | without a terminal tab the snippets are greyed out and clicking one says why |
 | `snippets.spec.ts` | clicking a snippet runs it in the active terminal and the shell answers; the terminal has the focus again |
 | `snippets.spec.ts` | Shift+click inserts the text without pressing Enter |
@@ -1124,6 +1155,63 @@ Source: [ui/e2e](../ui/e2e).
 | `snippets.spec.ts` | "Save as Snippet…" in the terminal menu (Shift+right-click) starts a snippet from the selection and shows the Snippets list |
 | `snippets.spec.ts` | export and import: what is already there is skipped, a deleted snippet comes back |
 | `snippets.spec.ts` | folders: create, move a snippet in, delete the folder and keep its snippets |
+| `session-fields.spec.ts` | every field of the pages Session, Connection, Proxy, SSH, Authentication, X11, Terminal, Keyboard, Appearance, Translation, Logging, Telnet, Rlogin and Serial: changed and saved, exactly those stored values changed, and the editor shows them after a restart (6 tests) |
+| `session-fields.spec.ts` | Appearance back to the global settings leaves nothing behind |
+| `session-fields.spec.ts` | a new local terminal session: shell, start folder (Browse…), environment variables (a name with a space refused) |
+| `session-fields.spec.ts` | tunnels: add local, dynamic and remote, a port used twice refused, edit, switch off, delete |
+| `session-fields.spec.ts` | algorithms: switch one off, change the order, "Use defaults"; untouched lists stay on the defaults |
+| `session-fields.spec.ts` | proxy: a saved session as jump host, a Telnet proxy, a local command |
+| `session-fields.spec.ts` | proxy: the port follows from one type to another, unless it was changed |
+| `session-fields.spec.ts` | proxy: the first type chosen sets that type's usual port, also after None |
+| `session-fields.spec.ts` | the Rlogin page names the user of this system (Windows / macOS) |
+| `session-fields.spec.ts` | saved password: set, undo, clear; only Save changes it |
+| `session-fields.spec.ts` | wrong fields stop Save: the count, the marks on their pages, the first one opened |
+| `session-fields.spec.ts` | a pasted `user@host:port` is split; Save & Connect saves and opens the session |
+| `sidebar-sessions.spec.ts` | rename a session from the menu and with F2 (an empty name refused, Cancel) |
+| `sidebar-sessions.spec.ts` | delete a session asks first, with Cancel focused; only that one goes |
+| `sidebar-sessions.spec.ts` | "Move to folder": another folder, the top level, a new folder |
+| `sidebar-sessions.spec.ts` | a session dragged onto a folder and to the top level |
+| `sidebar-sessions.spec.ts` | "Connect in split down" |
+| `sidebar-sessions.spec.ts` | the keyboard: search (no match, Esc), arrows, open and close a folder, Enter connects |
+| `sidebar-sessions.spec.ts` | the width of the sidebar is kept after a restart |
+| `sidebar-sessions.spec.ts` | folders: create ("/" refused), one inside another, "New session here…" |
+| `sidebar-sessions.spec.ts` | folders: rename and move, with the sessions and folders inside |
+| `sidebar-sessions.spec.ts` | folders: delete an empty one (asks first) |
+| `sidebar-sessions.spec.ts` | folders: delete one with sessions (Cancel, "Keep sessions", "Delete all") |
+| `sidebar-sessions.spec.ts` | collapsed folders stay collapsed after a restart; "Collapse all folders"; a search looks inside them |
+| `panes.spec.ts` | split right and down from the tab menu and with the keys: where the new pane is, that it takes over |
+| `panes.spec.ts` | typing goes to the active pane, chosen by click or with the keys |
+| `panes.spec.ts` | broadcast reaches every pane of the tab and no other tab, until it is switched off |
+| `panes.spec.ts` | the splitter resizes (a pane keeps at least 120 px); a double-click makes the panes equal |
+| `panes.spec.ts` | closing a connected pane asks (Cancel, Close, the question switched off); the other pane keeps its text; the last one closes the tab |
+| `panes.spec.ts` | a pane that lost its connection restarts alone; "Restart session" restarts only the active one |
+| `panes.spec.ts` | the header's menu: "Rename pane…" (Esc cancels), "Use the automatic name" |
+| `statusbar.spec.ts` | without a tab: "Ready", "0 tabs", no buttons |
+| `statusbar.spec.ts` | the address of the active pane for SSH, Telnet, serial and local; SFTP only for SSH; it follows the active tab |
+| `statusbar.spec.ts` | the SFTP button shows and hides the panel of the active tab only |
+| `statusbar.spec.ts` | a lost connection: the state and its reason; SFTP is disabled, but closes an open panel; Restart enables it again |
+| `statusbar.spec.ts` | the Broadcast button shows only for the tab that broadcasts; a click switches it off |
+| `statusbar.spec.ts` | a file manager tab: its connection, no SFTP button or character set |
+| `settings-fields.spec.ts` | the settings of Appearance, Terminal, Behavior and File manager: changed, exactly those stored values changed, shown again after a restart (4 tests; the editor's Browse… and Reset too) |
+| `settings-fields.spec.ts` | a number out of range goes to the nearest allowed one |
+| `settings-fields.spec.ts` | the sidebar switch, tab titles and the double-click on a session work at once |
+| `settings-fields.spec.ts` | right click set to the context menu |
+| `settings-fields.spec.ts` | key bindings: Backspace clears, the same keys twice are marked, "Reset all" |
+| `settings-fields.spec.ts` | Esc closes only what is open in Settings (recording a key binding, the list of fonts, the dialog of a new login; 3 tests), the next Esc Settings |
+| `focus.spec.ts` | coming back to the app: typing reaches the active terminal without a click |
+| `focus.spec.ts` | the keyboard stays in a text field and in a dialog |
+| `focus.spec.ts` | a file manager tab keeps it |
+| `focus.spec.ts` | a tab's menu gives it back to the terminal, the sidebar's menu to the sidebar |
+| `admin-terminal.spec.ts` | Windows: from the new tab menu (no WSL); the tab, the status bar and the pane are marked, a normal terminal beside it is not |
+| `admin-terminal.spec.ts` | Windows: marks in the pane headers of a split |
+| `admin-terminal.spec.ts` | Windows: from the command palette; the prompt declined, then Restart |
+| `admin-terminal.spec.ts` | Windows: "Run as administrator" of a saved session; the sidebar says so |
+| `admin-terminal.spec.ts` | Windows: the app itself as administrator marks every local terminal, not a server's |
+| `admin-terminal.spec.ts` | macOS offers none |
+| `settings-fields.spec.ts` | color schemes: copy a built-in one, rename, change a color, export, import from Windows Terminal (other text refused), delete the one in use |
+| `settings-fields.spec.ts` | known hosts: search, select, remove |
+| `settings-fields.spec.ts` | the default session: new sessions start from it, saved ones stay as they are |
+| `settings-fields.spec.ts` | data and backup: the log folder, Export JSON…, Import… |
 
 ## 6. How to run the tests
 
@@ -1387,6 +1475,41 @@ Prints `PASS` / `FAIL` lines (about a minute, six starts) and saves `check-chip.
 it doesn't drag the window, are still a look by hand. So are the release page in the browser, a real check against
 GitHub, the Store package, Homebrew and a proxy.
 
+### `checks/focus.mjs`: the keyboard when the app comes to the front (Windows)
+
+```
+node scripts/app.mjs --steps scripts/checks/focus.mjs --out ../artifacts/focus.png
+```
+
+Switches to another window and back, minimizes and restores, and types with real key strokes: they must reach the active
+terminal wherever the keyboard was, except in a text field or where a click put it. **Leave the PC alone while it runs**
+(half a minute): what you type goes into the test, and the window comes to the front several times.
+
+### `checks/admin-terminal.mjs`: administrator terminals (Windows, Debug build)
+
+```
+$env:SSHTERMAQ_ADMIN_WITHOUT_PROMPT = 1; node scripts/app.mjs --steps scripts/checks/admin-terminal.mjs --out ../artifacts/admin.png
+```
+
+No script can answer Windows' administrator prompt. In Debug builds that variable starts the helper process without it,
+with normal rights: the rest is the real thing. Checks the helper, input, size, the marks, and that the helper ends with
+`exit`, with its tab and when the app is killed. The prompt itself is a manual check (docs/notes/v1.3.0-manual-checks.md).
+
+### `checks/backdrop.mjs`: Mica and Acrylic in the real app (Windows 11 22H2 and later)
+
+```
+node scripts/app.mjs --steps scripts/checks/backdrop.mjs --out ../artifacts/backdrop.png
+```
+
+Windows draws the backdrop, so a page screenshot doesn't contain it. `checks/lib/window.ps1` captures the window's
+area of the screen instead: don't use the PC while it runs (about a minute, the window stays on top). For Solid, Mica
+and Acrylic, with a dark and a light theme, normal and maximized, it checks the backdrop and the dark / light frame,
+that the sidebar and title bar are evenly dark or light, and that Windows' own window buttons are off. Then: the window
+menu (Alt+Space, taskbar) and its Maximize, Restore and Minimize; full screen and back; a start with Mica saved. It
+skips itself where there are no backdrops. Look at the saved `backdrop-<material>-<theme>[-max].png` for one set of
+window buttons and readable text. Not covered: snapping, several monitors with different scaling, an inactive window,
+Windows with transparency effects off.
+
 ### Checks against the test servers
 
 Two checks run the real app against the test servers of the Debug build (`st_testserver`, `st_tests3server`; Windows:
@@ -1541,10 +1664,11 @@ complete at that point. A Node `DEP0190` deprecation warning at the start is har
 
 ## 8. What is not covered
 
-- **UI behaviour:** the browser tests (section 5) cover the welcome screen, the session editor, the sidebar, the
-  command palette, terminals and split panes, against the mock backend. Since 2026-11-14 also the SFTP panel, the file manager, import and export, the key
-  generator and the settings dialog. Not covered yet: the host key and password / 2FA prompts, the color scheme editor,
-  drag and drop, and the host-specific code (the real WebView2 / WKWebView bridge client). They are checked by hand with the scripts in section 7.
+- **UI behaviour:** the browser tests (section 5) use every page of the session editor and of the settings, the
+  sidebar, panes, the status bar, the SFTP panel, the file manager, Credentials, snippets, import and export, against
+  the mock backend. Not covered yet: server prompts for a password or a 2FA code, the find bar of the terminal,
+  reordering tabs, dragging files, most entries of the Windows app menu, and the host-specific code (the real WebView2 /
+  WKWebView bridge client). They are checked by hand, partly with the scripts in section 7.
 - **Native parts without tests:** the main window and WebView2 host (`platform/win/ui/HostWindowWin`; its policy, `app/HostController`, is tested), the core bridge handlers
   (`app/CoreHandlers`: sessions, settings, known hosts, window, ...), native file dialogs (`platform/ui/Dialogs`), the import
   bridge handlers (`importers/ImportHandlers`) and the serial port transport (needs hardware). The logic underneath

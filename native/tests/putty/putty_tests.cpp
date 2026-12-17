@@ -259,14 +259,16 @@ TEST_CASE("putty: .reg export parses back to equivalent sessions", "[putty][regf
     b.serial.line = "COM4";
     b.serial.baudRate = 57600;
 
-    const std::string bytes = importers::exportPuttyReg({a, b});
-    REQUIRE(static_cast<unsigned char>(bytes[0]) == 0xFF);
-    TempDir dir;
-    writeFile(dir.path() / "export.reg", bytes);
-
     TempDir storeDir;
     Store store(storeDir.path());
     store.load();
+    const auto file = importers::exportPuttyReg({a, b}, store.vault());
+    REQUIRE(file.exported == 2);
+    REQUIRE(file.skipped.empty());
+    REQUIRE(file.withoutKey.empty());
+    REQUIRE(static_cast<unsigned char>(file.bytes[0]) == 0xFF);
+    TempDir dir;
+    writeFile(dir.path() / "export.reg", file.bytes);
     ImportPreview p = importers::previewPuttyRegFile(sys::fromPath(dir.path() / "export.reg"), store);
     REQUIRE(p.candidates.size() == 2);
     const auto& web = p.candidates[1].name == "Web 01" ? p.candidates[1] : p.candidates[0];
@@ -281,6 +283,101 @@ TEST_CASE("putty: .reg export parses back to equivalent sessions", "[putty][regf
     const auto& con = p.candidates[1].name == "Console" ? p.candidates[1] : p.candidates[0];
     REQUIRE(con.session.protocol == Protocol::Serial);
     REQUIRE(con.session.serial.baudRate == 57600);
+}
+
+TEST_CASE("putty: the .reg export leaves out local terminals and S3, and names them", "[putty][regfile]") {
+    SessionConfig ssh = makeDefaultSession(), local = makeDefaultSession(), s3 = makeDefaultSession();
+    ssh.name = "web";
+    ssh.host = "web.example.com";
+    local.name = "cmd";
+    local.protocol = Protocol::Local;
+    s3.name = "media";
+    s3.protocol = Protocol::S3;
+
+    TempDir dir;
+    Store store(dir.path());
+    store.load();
+    const auto file = importers::exportPuttyReg({local, ssh, s3}, store.vault());
+    CHECK(file.exported == 1);
+    CHECK(file.skipped == std::vector<std::string>{"cmd", "media"});
+    writeFile(dir.path() / "export.reg", file.bytes);
+    const auto preview = importers::previewPuttyRegFile(sys::fromPath(dir.path() / "export.reg"), store);
+    REQUIRE(preview.candidates.size() == 1);
+    CHECK(preview.candidates[0].name == "web");
+
+    const auto none = importers::exportPuttyReg({local, s3}, store.vault());
+    CHECK(none.exported == 0);
+    CHECK(none.skipped.size() == 2);
+}
+
+TEST_CASE("putty: the .reg export of sessions that sign in from Credentials", "[putty][regfile]") {
+    TempDir dir;
+    Store store(dir.path());
+    store.load();
+    Vault& vault = store.vault();
+    VaultKey entry;
+    entry.name = "linked";
+    entry.path = "C:/keys/linked.ppk";
+    const std::string linked = vault.addKeyFile(entry).id;
+    entry.name = "stored";
+    entry.path.clear();
+    const std::string stored = vault.addKeyText(entry, "the key's secret text").id;
+    VaultLogin login;
+    login.name = "deploy with the linked key";
+    login.username = "deploy";
+    login.password = "none";
+    login.keyId = linked;
+    const std::string linkedLogin = vault.addLogin(login, std::nullopt).id;
+    login.name = "deploy with the stored key";
+    login.keyId = stored;
+    login.useAgent = true;
+    const std::string storedLogin = vault.addLogin(login, std::nullopt).id;
+
+    std::vector<SessionConfig> sessions;
+    auto add = [&](const std::string& name) -> SessionConfig& {
+        SessionConfig s = makeDefaultSession();
+        s.name = name;
+        s.host = "host.example.com";
+        s.username = "own";
+        s.ssh.auth.privateKeyPath = "C:/keys/own.ppk";  // left over from before: Credentials win over it
+        s.ssh.auth.tryAgent = false;
+        sessions.push_back(s);
+        return sessions.back();
+    };
+    add("a own key");
+    add("b linked key").ssh.auth.keyId = linked;
+    add("c stored key").ssh.auth.keyId = stored;
+    add("d deleted key").ssh.auth.keyId = "gone";
+    add("e login, linked key").ssh.auth.loginId = linkedLogin;
+    add("f login, stored key").ssh.auth.loginId = storedLogin;
+    add("g deleted login").ssh.auth.loginId = "gone";
+    auto& telnet = add("h telnet");
+    telnet.protocol = Protocol::Telnet;  // was SSH once: its references mean nothing now
+    telnet.ssh.auth.loginId = storedLogin;
+
+    const auto file = importers::exportPuttyReg(sessions, vault);
+    CHECK(file.exported == 8);
+    CHECK(file.skipped.empty());
+    CHECK(file.withoutKey == std::vector<std::string>{"c stored key", "d deleted key", "f login, stored key"});
+
+    writeFile(dir.path() / "export.reg", file.bytes);
+    const auto preview = importers::previewPuttyRegFile(sys::fromPath(dir.path() / "export.reg"), store);
+    auto check = [&](const std::string& name, const std::string& user, const std::string& key, bool agent) {
+        INFO(name);
+        const auto it = std::find_if(preview.candidates.begin(), preview.candidates.end(), [&](const auto& c) { return c.name == name; });
+        REQUIRE(it != preview.candidates.end());
+        CHECK(it->session.username == user);
+        CHECK(it->session.ssh.auth.privateKeyPath == key);
+        CHECK(it->session.ssh.auth.tryAgent == agent);
+    };
+    check("a own key", "own", "C:/keys/own.ppk", false);
+    check("b linked key", "own", "C:/keys/linked.ppk", false);
+    check("c stored key", "own", "", false);
+    check("d deleted key", "own", "", false);
+    check("e login, linked key", "deploy", "C:/keys/linked.ppk", false);
+    check("f login, stored key", "deploy", "", true);
+    check("g deleted login", "own", "C:/keys/own.ppk", false);
+    check("h telnet", "own", "C:/keys/own.ppk", false);
 }
 
 TEST_CASE("putty: ANSI REGEDIT4 files with continuations and host keys", "[putty][regfile]") {

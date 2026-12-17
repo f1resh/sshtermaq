@@ -338,7 +338,9 @@ void registerCoreHandlers(const CoreHandlerContext& c) {
                     {"userDataDir", sys::fromPath(paths.dataDir)},
                     {"portable", paths.portable},
                     {"installChannel", sys::installChannel()},
-                    {"updateChecks", updateChecks}};
+                    {"updateChecks", updateChecks},
+                    {"backgroundMaterials", win.supportsBackgroundMaterial()},
+                    {"adminTerminals", adminTerminals()}};
     });
     // The version check (app/UpdateCheck.h). The UI decides when (once a day, "Check now"); never in a Store package
     // (the Store updates it) or with --no-update-check.

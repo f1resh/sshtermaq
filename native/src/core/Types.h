@@ -230,8 +230,10 @@ struct LocalOptions {
     std::string command;
     /** The folder it starts in; "" = the home folder. A leading "~" is the home folder too. */
     std::string startDir;
+    /** Run it as administrator (Windows: after the administrator prompt; platform/sys/Pty.h, Options::elevated). */
+    bool elevated = false;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LocalOptions, command, startDir)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LocalOptions, command, startDir, elevated)
 
 /** How an S3 session signs in (native/src/s3/Credentials.h). */
 struct S3AuthOptions {

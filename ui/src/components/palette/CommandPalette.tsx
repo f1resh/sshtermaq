@@ -11,6 +11,7 @@ import { shortcutLabel } from '@/commands/keybindings';
 import { cx, Kbd } from '@/components/ui';
 import { runSnippet } from '@/components/snippets/runSnippet';
 import { useSessions, useSnippets } from '@/store/data';
+import { canRunAsAdmin, useAdminTerminals } from '@/store/adminTerminals';
 import { useShells } from '@/store/shells';
 import { useUi } from '@/store/ui';
 import { sessionLabel } from '@shared/defaults';
@@ -80,6 +81,7 @@ export function CommandPalette() {
 function PaletteInner({ initialMode }: { initialMode: 'all' | 'sessions' | 'commands' }) {
   const sessions = useSessions((s) => s.sessions);
   const shells = useShells((s) => s.shells);
+  const adminMode = useAdminTerminals((s) => s.mode);
   const snippets = useSnippets((s) => s.snippets);
   const [query, setQuery] = useState(initialMode === 'commands' ? '>' : initialMode === 'sessions' ? '@' : '');
   const [index, setIndex] = useState(0);
@@ -145,16 +147,18 @@ function PaletteInner({ initialMode }: { initialMode: 'all' | 'sessions' | 'comm
     }
     if (showCommands) {
       // One entry per installed shell: "Tab: New local terminal: Git Bash".
-      for (const sh of shells ?? []) {
-        const label = `Tab: New local terminal: ${sh.name}`;
+      const local = (shells ?? []).map((sh) => ({ sh, admin: false }));
+      if (adminMode === 'prompt') local.push(...local.filter(({ sh }) => canRunAsAdmin(sh)).map(({ sh }) => ({ sh, admin: true })));
+      for (const { sh, admin } of local) {
+        const label = `Tab: New local terminal${admin ? ' as administrator' : ''}: ${sh.name}`;
         const m = fuzzy(q, label);
         if (!m) continue;
         out.push({
-          key: 'l:' + sh.id,
+          key: `l:${admin ? 'admin:' : ''}${sh.id}`,
           kind: 'command',
           label,
           detail: '',
-          run: () => void openLocalTerminal(sh),
+          run: () => void openLocalTerminal(sh, 'tab', admin),
           score: m.score,
           match: m.match
         });

@@ -109,7 +109,8 @@ export function createDefaultSession(overrides: Partial<SessionConfig> = {}): Se
     },
     local: {
       command: '',
-      startDir: ''
+      startDir: '',
+      elevated: false
     },
     s3: {
       preset: 'aws',
@@ -475,7 +476,7 @@ export function localProgramName(command: string): string {
  * A new local terminal session for `shell` (from shells:list), based on `template` (settings.defaultSession): no
  * name (it is labelled after the program), and the tab closes when the shell exits cleanly, as terminal apps do.
  */
-export function createLocalSession(shell: LocalShellInfo | null, template?: SessionConfig): SessionConfig {
+export function createLocalSession(shell: LocalShellInfo | null, template?: SessionConfig, elevated = false): SessionConfig {
   const s = normalizeSession({}, template);
   s.id = newId();
   s.name = '';
@@ -484,7 +485,7 @@ export function createLocalSession(shell: LocalShellInfo | null, template?: Sess
   s.port = 0;
   s.username = '';
   s.openAs = 'terminal';
-  s.local = { command: shell?.command ?? '', startDir: '' };
+  s.local = { command: shell?.command ?? '', startDir: '', elevated };
   s.connection.environment = shell ? shell.environment.map((v) => ({ ...v })) : [];
   s.translation.charset = 'UTF-8';
   s.terminal.closeOnExit = 'clean';

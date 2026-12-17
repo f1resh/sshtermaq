@@ -7,6 +7,8 @@ import { runCommand } from '@/commands/commands';
 import { shortcutLabel } from '@/commands/keybindings';
 import { cx } from '@/components/ui';
 import { connOfFilesPane } from '@/components/files/filesConn';
+import { AdminBadge } from '@/components/layout/sessionVisuals';
+import { runsAsAdmin, useAdminTerminals } from '@/store/adminTerminals';
 import { useUi } from '@/store/ui';
 import { useWorkspace } from '@/store/workspace';
 import { localProgramName } from '@shared/defaults';
@@ -28,6 +30,7 @@ export function StatusBar() {
       return { pane: tab ? s.panes[tab.activePaneId] : undefined, broadcast: !!tab?.broadcast, tabCount: s.tabs.length };
     })
   );
+  const adminMode = useAdminTerminals((s) => s.mode);
   const panelOpen = useUi((s) => !!pane && s.sftpPanels[pane.tabId] === pane.id);
   const filesConn = useWorkspace(useShallow((s) => (pane?.kind === 'files' ? connOfFilesPane(pane, s.panes) : null)));
 
@@ -61,6 +64,7 @@ export function StatusBar() {
         <span className="statusbar__proto">{pane.kind === 'files' ? 'files' : s.protocol}</span>
         {endpoint}
       </span>
+      {runsAsAdmin(s, adminMode) && <AdminBadge text />}
       {serverInfo && (
         <span className="statusbar__item statusbar__muted" title={pane.serverInfo}>
           {serverInfo}

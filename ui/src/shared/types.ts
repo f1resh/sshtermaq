@@ -162,6 +162,8 @@ export interface LocalOptions {
   command: string;
   /** The folder it starts in; '' => the home folder (a leading '~' is the home folder too). */
   startDir: string;
+  /** Run it as administrator (Windows; the administrator prompt comes at every start). */
+  elevated: boolean;
 }
 
 /** How an S3 session signs in. */
@@ -775,6 +777,15 @@ export interface ImportResult {
   errors: string[];
 }
 
+export interface PuttyExportResult {
+  path: string;
+  exported: number;
+  /** Names of the sessions left out: local terminals and S3, which PuTTY does not have. */
+  skipped: string[];
+  /** Names of the sessions exported without their key: it is in Credentials, not in a file. */
+  withoutKey: string[];
+}
+
 /* ------------------------------------------------------------------------ */
 /* SFTP                                                                      */
 /* ------------------------------------------------------------------------ */
@@ -1155,7 +1166,14 @@ export interface AppInfo {
   installChannel: InstallChannel;
   /** Version checks are possible (not a Store package, no --no-update-check). */
   updateChecks: boolean;
+  /** The window can show a Mica / Acrylic backdrop (Windows 11 22H2 and later). */
+  backgroundMaterials: boolean;
+  adminTerminals: AdminTerminals;
 }
+
+/** Local terminals with administrator rights: not on this OS, after Windows' prompt each time, or every one (the app
+ *  itself runs as administrator). */
+export type AdminTerminals = 'none' | 'prompt' | 'always';
 
 export type InstallChannel = 'store' | 'homebrew' | 'other';
 

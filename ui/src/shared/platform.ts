@@ -21,12 +21,13 @@ export const hostPlatform: HostPlatform = detectPlatform();
 export const isMac = hostPlatform === 'darwin';
 
 /**
- * The OS's own words in labels: the local side, its file browser, where local deletes go, a serial line as
+ * The OS's own words in labels: its name, the local side, its file browser, where local deletes go, a serial line as
  * examples name it (alone, and as quick-connect input with a baud rate), and what encrypts saved passwords (short, and
  * as the end of "Encrypted with ..."; platform/sys/Secret.h).
  */
 export const osTerms = isMac
   ? {
+      osName: 'macOS',
       computer: 'Computer',
       ThisComputer: 'This Mac',
       thisComputer: 'this Mac',
@@ -38,6 +39,7 @@ export const osTerms = isMac
       encryptedWith: 'a key kept in your login Keychain'
     }
   : {
+      osName: 'Windows',
       computer: 'This PC',
       ThisComputer: 'This PC',
       thisComputer: 'this PC',

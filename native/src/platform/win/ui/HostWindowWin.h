@@ -5,6 +5,8 @@
 // Frame: WS_OVERLAPPEDWINDOW (native resize borders, DWM shadow, Aero Snap, min/max animations); WM_NCCALCSIZE
 // removes the caption so the client area extends to the top edge; WM_NCHITTEST provides the top resize band and
 // treats points the WebView hands back (CSS "app-region: drag", WebView2 non-client region support) as caption.
+// Mica / Acrylic: the frame covers the whole window and the web view is transparent, so the backdrop shows where the
+// page is translucent; WS_SYSMENU is off meanwhile (updateCaptionButtons).
 // Threading: everything except post()/isUiThread() must be called on the UI thread.
 #include "platform/ui/HostWindow.h"
 
@@ -77,6 +79,7 @@ public:
     void setTitle(const std::string& title) override;
     void flash() override;
     void setThemeSource(const std::string& source) override;
+    bool supportsBackgroundMaterial() const override;
     void setBackgroundMaterial(const std::string& material) override;
     void setUiScale(double factor) override;
 
@@ -103,7 +106,13 @@ private:
     void handleWebMessage(void* args);
     void resizeWebView();
     void applyFrameTheme();
+    /** A backdrop is chosen and the window isn't full screen. */
+    bool backdropShown() const { return backdrop_ != "none" && !fullscreen_; }
     void applyBackdrop();
+    void updateCaptionButtons();
+    void paintBackground(HDC dc) const;
+    /** The window menu (Restore, Move, Size, ..., Close) at a screen position. */
+    void showWindowMenu(POINT at);
     void applyControllerBackground();
 
     void restorePlacement(int showCommand);
@@ -114,6 +123,7 @@ private:
 
     HostWindowOptions options_;
     HWND hwnd_ = nullptr;
+    HMENU windowMenu_ = nullptr;  // the window's own (system) menu; Windows frees it with the window
     DWORD uiThreadId_ = 0;
     std::unique_ptr<WebView> web_;
     std::string browserVersion_;

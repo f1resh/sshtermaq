@@ -114,10 +114,12 @@ void registerImportHandlers(Bridge& bridge, Store& store) {
     bridge.handleAsync("importer:exportPuttyRegFile", [&store](const Json& a) -> Json {
         auto sessions = sessionsByIds(store, argStrList(a, 0));
         if (sessions.empty()) throw std::invalid_argument("No sessions selected");
+        const auto file = importers::exportPuttyReg(sessions, store.vault());
+        if (!file.exported) throw std::invalid_argument("Nothing to export: PuTTY has no local terminals or S3 sessions");
         auto path = ui::dialogs::saveFile({"Export sessions for PuTTY", "putty-sessions.reg", {{"Registry files", {"reg"}}}});
         if (!path) return nullptr;
-        writeBytes(*path, importers::exportPuttyReg(sessions));
-        return *path;
+        writeBytes(*path, file.bytes);
+        return Json{{"path", *path}, {"exported", file.exported}, {"skipped", file.skipped}, {"withoutKey", file.withoutKey}};
     });
 
     bridge.handleAsync("importer:exportJsonFile", [&store](const Json& a) -> Json {

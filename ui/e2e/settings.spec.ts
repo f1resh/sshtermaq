@@ -70,11 +70,30 @@ test.describe('settings', () => {
 
   test('rows only one system has', async ({ app, os }) => {
     const dialog = await openSettings(app);
-    // The Mica / Acrylic backdrop is off on both since 1.1.0 (BACKDROPS_ENABLED); when it is back, Windows only.
-    await expect(dialog.getByText('Background material', { exact: true })).toHaveCount(0);
+    // Windows: the Mica / Acrylic backdrop.
+    await expect(dialog.getByText('Background material', { exact: true })).toHaveCount(os === 'darwin' ? 0 : 1);
     // macOS: Option as Meta.
     await section(dialog, 'Terminal');
     await expect(dialog.getByText('Use Option as Meta key', { exact: true })).toHaveCount(os === 'darwin' ? 1 : 0);
+  });
+
+  test('the background material is saved; without Windows 11 22H2 only Solid can be chosen', async ({ app, os }) => {
+    test.skip(os === 'darwin', 'Windows only');
+    const material = (dialog: Locator) => dialog.getByRole('radiogroup', { name: 'Background material' });
+    let dialog = await openSettings(app);
+    await expect(material(dialog).getByRole('radio', { name: 'Solid' })).toBeChecked();
+    await material(dialog).getByRole('radio', { name: 'Mica' }).click();
+    await expect.poll(async () => (await saved(app)).appearance.backgroundMaterial).toBe('mica');
+
+    // An older Windows: a saved choice is kept, but the window is solid and the row says why.
+    await app.addInitScript(() => {
+      (globalThis as { __mockNoBackdrops?: boolean }).__mockNoBackdrops = true;
+    });
+    await app.reload();
+    dialog = await openSettings(app);
+    await expect(dialog.getByText('Mica and Acrylic need Windows 11 22H2 or later.')).toBeVisible();
+    await expect(material(dialog).getByRole('radio', { name: 'Mica' })).toBeDisabled();
+    await expect(material(dialog).getByRole('radio', { name: 'Solid' })).toBeChecked();
   });
 
   test('a new key binding works at once; "Reset to default" brings the old one back', async ({ app, os }) => {

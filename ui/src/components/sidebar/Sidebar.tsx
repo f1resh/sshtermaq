@@ -49,6 +49,7 @@ import {
   setSessionsLogin
 } from '@/commands/actions';
 import { runCommand } from '@/commands/commands';
+import { useShortcutLabel } from '@/commands/keybindings';
 import { useSessions, useSettings } from '@/store/data';
 import { useOffer } from '@/store/updates';
 import { initVault, useVault } from '@/store/vault';
@@ -257,6 +258,7 @@ export function Sidebar() {
   const filter = useUi((s) => s.sidebarFilter);
   const setFilter = useUi((s) => s.setSidebarFilter);
   const width = useSettings((s) => s.settings.appearance.sidebarWidth);
+  const snippetsKeys = useShortcutLabel('app.toggleSnippets');
   const doubleClick = useSettings((s) => s.settings.behavior.sessionDoubleClick);
   const [collapsed, setCollapsed, setAllCollapsed] = useCollapsedFolders();
   const [selected, setSelected] = useState<string | null>(null);
@@ -431,6 +433,7 @@ export function Sidebar() {
               role="tab"
               aria-selected={view === v}
               className={cx('sidebar__view', view === v && 'sidebar__view--active')}
+              title={v === 'snippets' && snippetsKeys ? `Snippets (${snippetsKeys})` : undefined}
               onClick={() => setView(v)}
             >
               {v === 'sessions' ? 'Sessions' : 'Snippets'}

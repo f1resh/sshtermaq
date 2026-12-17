@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from 'react';
 import { api } from '@/bridge/api';
+import { ChoiceDialogHost } from '@/components/layout/ChoiceDialog';
 import { connectSession, isPaneLive, openLocalTerminal } from '@/commands/actions';
 import { loadRecentCommands, runCommand } from '@/commands/commands';
 import { installKeybindings } from '@/commands/keybindings';
@@ -22,12 +23,14 @@ import { ContextMenuHost, ToastHost } from '@/components/ui';
 import { initDataStores, useSessions, useSettings } from '@/store/data';
 import { confirmDialog, confirmWithOption, useUi } from '@/store/ui';
 import { tabTitle, useWorkspace } from '@/store/workspace';
+import { loadAdminTerminals } from '@/store/adminTerminals';
 import { pickDefaultShell, useShells } from '@/store/shells';
 import { resolveLocalTarget, shellToOpen } from '@/components/quickconnect/local';
 import { restoreAtStart } from '@/store/restoreAtStart';
 import { startUpdateChecks } from '@/store/updates';
 import { startWorkspaceAutosave } from '@/store/workspacePersist';
 import { initConnEvents } from '@/terminal/connEvents';
+import { installTerminalFocus } from '@/terminal/terminalFocus';
 import { ThemeController } from '@/theme/ThemeController';
 import { UnlockHost } from '@/components/dialogs/credentials/MasterPassword';
 import type { OpenRequest } from '@shared/types';
@@ -83,6 +86,7 @@ async function handleCloseRequest() {
 function useHostWiring(ready: boolean) {
   useEffect(() => {
     const ui = useUi.getState();
+    void loadAdminTerminals();
     void useShells.getState().load();  // the "New local terminal" menus are built synchronously
     void api.window.isMaximized().then((m) => ui.set({ maximized: !!m })).catch(() => undefined);
     const offs = [
@@ -153,6 +157,7 @@ export function App() {
     loadRecentCommands();
     const uninstallKeys = installKeybindings((id) => runCommand(id));
     const uninstallMenuBar = installMenuBar();
+    const uninstallFocus = installTerminalFocus();
     initDataStores()
       .then(() => setReady(true))
       .catch((e) => {
@@ -162,6 +167,7 @@ export function App() {
     return () => {
       uninstallKeys();
       uninstallMenuBar();
+      uninstallFocus();
     };
   }, []);
 
@@ -177,6 +183,7 @@ export function App() {
       </div>
       {!fullscreen && <StatusBar />}
       <DialogHost />
+      <ChoiceDialogHost />
       <UnlockHost />
       <CommandPalette />
       <ContextMenuHost />

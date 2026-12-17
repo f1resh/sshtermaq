@@ -1,8 +1,26 @@
 #include "platform/Platform.h"
 
 #include "platform/detail/WinApi.h"
+#include "platform/win/sys/WinVersion.h"
+
+#include <optional>
 
 namespace st::sys {
+
+namespace {
+
+/** RtlGetVersion tells the real version; GetVersionEx is capped by the manifest's compatibility list. */
+std::optional<RTL_OSVERSIONINFOW> realVersion() {
+    using RtlGetVersionFn = LONG(WINAPI*)(PRTL_OSVERSIONINFOW);
+    RTL_OSVERSIONINFOW v{};
+    v.dwOSVersionInfoSize = sizeof v;
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    auto fn = ntdll ? reinterpret_cast<RtlGetVersionFn>(reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlGetVersion"))) : nullptr;
+    if (!fn || fn(&v) != 0) return std::nullopt;
+    return v;
+}
+
+}  // namespace
 
 const char* osName() { return "win32"; }
 
@@ -15,15 +33,15 @@ const char* archName() {
 }
 
 std::string osVersion() {
-    // RtlGetVersion tells the real version; GetVersionEx is capped by the manifest's compatibility list.
-    using RtlGetVersionFn = LONG(WINAPI*)(PRTL_OSVERSIONINFOW);
-    RTL_OSVERSIONINFOW v{};
-    v.dwOSVersionInfoSize = sizeof v;
-    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    auto fn = ntdll ? reinterpret_cast<RtlGetVersionFn>(reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlGetVersion"))) : nullptr;
-    if (!fn || fn(&v) != 0) return "Windows (unknown version)";
-    return "Windows " + std::to_string(v.dwMajorVersion) + "." + std::to_string(v.dwMinorVersion) + "." +
-           std::to_string(v.dwBuildNumber);
+    const auto v = realVersion();
+    if (!v) return "Windows (unknown version)";
+    return "Windows " + std::to_string(v->dwMajorVersion) + "." + std::to_string(v->dwMinorVersion) + "." +
+           std::to_string(v->dwBuildNumber);
+}
+
+unsigned long windowsBuild() {
+    const auto v = realVersion();
+    return v ? v->dwBuildNumber : 0;
 }
 
 const char* installChannel() {

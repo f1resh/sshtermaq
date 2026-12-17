@@ -382,6 +382,12 @@ const PROXY_TYPES: { value: ProxyType; label: string }[] = [
 ];
 
 const DEFAULT_PROXY_PORT: Partial<Record<ProxyType, number>> = { socks4: 1080, socks5: 1080, http: 3128, telnet: 23, ssh: 22 };
+/** Nobody typed this port: it is the usual one of the old type; coming from a type without a port (none, a command),
+ *  that of any type (a new session has 1080). */
+const isDefaultProxyPort = (port: number, type: ProxyType): boolean => {
+  const usual = DEFAULT_PROXY_PORT[type];
+  return !port || (usual ? port === usual : Object.values(DEFAULT_PROXY_PORT).includes(port));
+};
 
 function PlaceholderHelp({ telnet }: { telnet?: boolean }) {
   return (
@@ -440,10 +446,9 @@ export function ProxySection() {
             options={PROXY_TYPES}
             onChange={(t) =>
               update((d) => {
-                const oldDefault = DEFAULT_PROXY_PORT[d.proxy.type];
-                d.proxy.type = t;
                 const nd = DEFAULT_PROXY_PORT[t];
-                if (nd && (!d.proxy.port || d.proxy.port === oldDefault)) d.proxy.port = nd;
+                if (nd && isDefaultProxyPort(d.proxy.port, d.proxy.type)) d.proxy.port = nd;
+                d.proxy.type = t;
               })
             }
           />

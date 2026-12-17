@@ -4,7 +4,7 @@ import type { SessionConfig } from '@shared/types';
 import { useSettings } from '@/store/data';
 import { useUi } from '@/store/ui';
 import { useWorkspace, type PaneState } from '@/store/workspace';
-import { focusTabPane, liveSftpPanels, toggleSftpPanel, toggleSidebar } from './actions';
+import { focusTabPane, liveSftpPanels, toggleSftpPanel, toggleSidebar, toggleSnippets } from './actions';
 
 function reset() {
   useWorkspace.setState({ tabs: [], panes: {}, activeTabId: null });
@@ -83,5 +83,30 @@ describe('sidebar button', () => {
     expect(useSettings.getState().settings.appearance.showSidebar).toBe(!before);
     await toggleSidebar();
     expect(useSettings.getState().settings.appearance.showSidebar).toBe(before);
+  });
+});
+
+describe('Snippets shortcut', () => {
+  const sidebarShown = () => useSettings.getState().settings.appearance.showSidebar;
+  const view = () => useUi.getState().sidebarView;
+
+  it('switches Sessions and Snippets, and opens a hidden sidebar on Snippets', async () => {
+    await useSettings.getState().update({ appearance: { showSidebar: true } });
+    useUi.getState().setSidebarView('sessions');
+    await toggleSnippets();
+    expect(view()).toBe('snippets');
+    await toggleSnippets();
+    expect(view()).toBe('sessions');
+    expect(sidebarShown()).toBe(true);
+
+    // Hidden: opens on Snippets, also when that was the list shown last.
+    for (const last of ['sessions', 'snippets'] as const) {
+      useUi.getState().setSidebarView(last);
+      await useSettings.getState().update({ appearance: { showSidebar: false } });
+      await toggleSnippets();
+      expect(sidebarShown()).toBe(true);
+      expect(view()).toBe('snippets');
+    }
+    useUi.getState().setSidebarView('sessions');
   });
 });

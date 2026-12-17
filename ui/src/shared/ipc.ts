@@ -47,6 +47,7 @@ import type {
   ImportPreview,
   ImportRequest,
   ImportResult,
+  PuttyExportResult,
   KeygenRequest,
   KeygenResult,
   KeyInfo,
@@ -162,8 +163,9 @@ export interface Api {
     /** Our own JSON backup format. Dialog when path omitted; null when cancelled. */
     parseJsonFile(path?: string): Promise<ImportPreview | null>;
     apply(req: ImportRequest): Promise<ImportResult>;
+    /** Shows a save dialog; null when cancelled. Fails when none of the sessions can be exported. */
+    exportPuttyRegFile(sessionIds: string[]): Promise<PuttyExportResult | null>;
     /** Shows a save dialog. Returns the written path or null when cancelled. */
-    exportPuttyRegFile(sessionIds: string[]): Promise<string | null>;
     exportJsonFile(sessionIds: string[]): Promise<string | null>;
   };
   /**

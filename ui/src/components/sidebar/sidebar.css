@@ -8,10 +8,6 @@
   background: var(--sidebar);
   border-right: 1px solid var(--border);
 }
-:root[data-material='mica'] .sidebar,
-:root[data-material='acrylic'] .sidebar {
-  background: color-mix(in srgb, var(--sidebar) 55%, transparent);
-}
 
 .sidebar__header {
   display: flex;

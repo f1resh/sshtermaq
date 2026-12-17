@@ -13,6 +13,16 @@ const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const sessionItem = (page: Page, name: string): Locator =>
   page.getByRole('tree', { name: 'Sessions' }).getByRole('treeitem', { name: new RegExp(`^${escapeRegExp(name)}( [^(]|$)`) });
 
+/** The tabs of the title bar (the sidebar's Sessions | Snippets switch is made of tabs too). */
+export const sessionTabs = (page: Page): Locator => page.getByRole('banner').getByRole('tab');
+export const activeTab = (page: Page): Locator => page.getByRole('banner').getByRole('tab', { selected: true });
+
+/** A command of the active tab's menu. */
+export async function tabMenu(page: Page, item: RegExp): Promise<void> {
+  await activeTab(page).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: item }).click();
+}
+
 /** Opens the session editor of a saved session through its context menu. */
 export async function editSession(page: Page, name: string): Promise<Locator> {
   await sessionItem(page, name).click({ button: 'right' });

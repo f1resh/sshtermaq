@@ -85,6 +85,12 @@ export function registerConnMocks(ctx: MockContext): void {
     log(c, `Looking up host "${s.host}" (mock)`);
     const connected = () => {
       if (c.closed) return;
+      // Windows' administrator prompt: accepted, or declined when a test sets globalThis.__mockAdminDeclined.
+      if (s.protocol === 'local' && s.local.elevated && (globalThis as { __mockAdminDeclined?: boolean }).__mockAdminDeclined) {
+        c.closed = true;
+        ctx.emit('conn:onStatus', { connId: req.connId, status: 'error', message: 'The administrator prompt was declined' });
+        return;
+      }
       ctx.emit('conn:onStatus', {
         connId: req.connId,
         status: 'connected',

@@ -4,13 +4,26 @@ import { readableOn } from './resolve';
 const toVar = (k: string) => '--' + k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
 
 /**
- * How opaque (in %) the window chrome stays when a Mica / Acrylic backdrop shows through. Terminal panes,
- * menus and dialogs stay opaque; only the large chrome surfaces become translucent.
+ * How opaque (in %) the window chrome stays when a Mica / Acrylic backdrop shows through: the title bar, the status bar
+ * (same colour) and the sidebar. Everything else stays opaque: terminals, file panels, menus and dialogs are for
+ * reading, and translucent colours would add up where panels lie on each other.
+ * Acrylic stays more opaque than Mica: it lets bright windows behind through, which makes a dark sidebar grey and its
+ * faint text hard to read.
  */
 const MATERIAL_OPACITY: Record<Exclude<BackgroundMaterial, 'none'>, Partial<Record<keyof AppThemeColors, number>>> = {
-  mica: { titlebar: 30, sidebar: 55, bg: 72, tabHover: 60 },
-  acrylic: { titlebar: 45, sidebar: 62, bg: 78, tabHover: 65 }
+  mica: { titlebar: 25, sidebar: 35 },
+  acrylic: { titlebar: 75, sidebar: 78 }
 };
+
+/** The theme's colours with the window chrome made translucent for `material`. */
+export function withMaterial(colors: AppThemeColors, material: BackgroundMaterial): AppThemeColors {
+  if (material === 'none') return colors;
+  const out = { ...colors };
+  for (const [k, pct] of Object.entries(MATERIAL_OPACITY[material]) as [keyof AppThemeColors, number][]) {
+    out[k] = `color-mix(in srgb, ${colors[k]} ${pct}%, transparent)`;
+  }
+  return out;
+}
 
 /**
  * Writes the theme's colours as CSS variables on :root (bgElevated -> --bg-elevated).
@@ -26,13 +39,8 @@ export function applyAppTheme(theme: AppTheme, accentOverride?: string, material
     colors.accentFg = readableOn(accentOverride);
     colors.info = accentOverride;
   }
-  if (material !== 'none') {
-    for (const [k, pct] of Object.entries(MATERIAL_OPACITY[material]) as [keyof AppThemeColors, number][]) {
-      colors[k] = `color-mix(in srgb, ${colors[k]} ${pct}%, transparent)`;
-    }
-  }
   root.style.removeProperty(toVar('accent2')); // optional: a theme without one must not inherit the previous theme's
-  for (const [k, v] of Object.entries(colors)) if (v) root.style.setProperty(toVar(k), v);
+  for (const [k, v] of Object.entries(withMaterial(colors, material))) if (v) root.style.setProperty(toVar(k), v);
   root.dataset.variant = theme.variant;
   root.dataset.theme = theme.id;
   root.dataset.material = material;

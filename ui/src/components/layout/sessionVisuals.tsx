@@ -3,7 +3,7 @@
  * protocol icons, connection status dots/labels and the "user@host:port" subtitle.
  */
 import type { ReactNode } from 'react';
-import { Cable, Cloud, Network, Plug, SquareTerminal, Terminal, Usb, type LucideIcon } from 'lucide-react';
+import { Cable, Cloud, Network, Plug, ShieldAlert, SquareTerminal, Terminal, Usb, type LucideIcon } from 'lucide-react';
 import { DEFAULT_PORTS, localProgramName } from '@shared/defaults';
 import type { Protocol, SessionConfig } from '@shared/types';
 import type { PaneStatus } from '@/store/workspace';
@@ -35,6 +35,16 @@ export function ProtocolIcon({ protocol, size = 14, className }: { protocol: Pro
   return <Icon size={size} className={className} strokeWidth={1.75} aria-hidden />;
 }
 
+/** Marks a terminal that runs with administrator rights. */
+export function AdminBadge({ text, className }: { text?: boolean; className?: string }) {
+  return (
+    <span className={cx('admin-badge', text && 'admin-badge--text', className)} title="Runs as administrator" role="img" aria-label="Administrator">
+      <ShieldAlert size={12} aria-hidden />
+      {text && 'Administrator'}
+    </span>
+  );
+}
+
 /** "user@host:port" (port only when non-default), the serial line + speed, or a local terminal's program + folder. */
 export function sessionSubtitle(
   s: Pick<SessionConfig, 'protocol' | 'host' | 'port' | 'username' | 'serial'> & {
@@ -46,7 +56,7 @@ export function sessionSubtitle(
   if (s.protocol === 's3') return s3Subtitle(s.s3);
   if (s.protocol === 'local') {
     const dir = s.local?.startDir.trim();
-    return `${localProgramName(s.local?.command ?? '')} · ${dir || '~'}`;
+    return `${localProgramName(s.local?.command ?? '')} · ${dir || '~'}${s.local?.elevated ? ' · administrator' : ''}`;
   }
   const user = s.username ? `${s.username}@` : '';
   const port = s.port && s.port !== DEFAULT_PORTS[s.protocol] ? `:${s.port}` : '';

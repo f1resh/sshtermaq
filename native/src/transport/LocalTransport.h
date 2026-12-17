@@ -12,6 +12,10 @@ namespace st {
 
 std::unique_ptr<Transport> makeLocalTransport(TransportContext ctx);
 
+/** Local terminals with administrator rights (LocalOptions::elevated): "none" (not on this OS), "prompt" (Windows asks
+ *  each time) or "always" (the app runs as administrator, so every local terminal does). */
+const char* adminTerminals();
+
 /** The shells installed here (sys::pty::listShells), for the "New local terminal" menu. */
 std::vector<LocalShellInfo> listLocalShells();
 

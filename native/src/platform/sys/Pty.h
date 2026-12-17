@@ -4,6 +4,7 @@
 // and later, a job object for the process tree; POSIX: openpty, a new session, SIGHUP to its process group). Plus the
 // shells installed on this computer.
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -23,7 +24,20 @@ struct Options {
     std::vector<std::pair<std::string, std::string>> environment;
     int cols = 80;
     int rows = 24;
+    /** Run the program as administrator (elevation() == Prompt only). start() then shows Windows' prompt and blocks
+     *  until it is answered. */
+    bool elevated = false;
+    /** Polled while start() waits for that answer: true gives up ("Cancelled"). */
+    std::function<bool()> cancelled;
 };
+
+/** Programs with administrator rights on a pseudo-terminal of this process. */
+enum class Elevation {
+    Unavailable,  // not on this OS (macOS: sudo in the terminal)
+    Prompt,       // Options::elevated, after Windows' administrator prompt
+    Always,       // this process is elevated itself, and so is everything it starts
+};
+Elevation elevation();
 
 /** True when this computer can host pseudo-terminals; otherwise `reason` says why (Windows older than 10 1809). */
 bool supported(std::string& reason);

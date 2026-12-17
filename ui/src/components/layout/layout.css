@@ -74,6 +74,10 @@
   position: absolute;
   inset: 0;
 }
+/* A terminal with administrator rights: a line along its top, also when a single pane has no header. */
+.pane-slot--admin > .pane-slot__body {
+  border-top: 2px solid var(--warning);
+}
 .pane-slot__body--headed {
   top: var(--pane-head-height, 24px);
 }

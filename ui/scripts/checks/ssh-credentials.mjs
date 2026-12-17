@@ -4,7 +4,7 @@
  *
  *   node scripts/app.mjs --steps scripts/checks/ssh-credentials.mjs --out ../artifacts/check.png
  *
- * The 1.2.0 manual cases it covers (docs/notes/v1.2.0-manual-tests.xlsx):
+ * The 1.2.0 manual cases it covers (docs/notes/release/v1.2.0/v1.2.0-manual-tests.xlsx):
  * - Credentials: a stored key, a passphrase-protected key (wrong passphrase, not ticked, Remember, Forget), a session's
  *   own key file, a linked key file that goes missing and comes back, logins with a stored password / "ask every
  *   time" / a key only / a protected key, a jump host with a login, a key and a login deleted while sessions use them
