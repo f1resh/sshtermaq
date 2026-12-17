@@ -7,7 +7,7 @@ import { api } from '@/bridge/api';
 import { Button, toast } from '@/components/ui';
 import { useSettings } from '@/store/data';
 import { checkForUpdates, openReleasePage, skipVersion, useUpdates } from '@/store/updates';
-import { isNewer, upgradeCommand } from '@/store/updatesModel';
+import { isNewer, upgradeCommand, upgradeHint } from '@/store/updatesModel';
 import { Logo } from '@/components/welcome/Logo';
 import { APP_NAME } from '@shared/defaults';
 import type { AppInfo } from '@shared/types';
@@ -91,7 +91,7 @@ function UpdatesSection() {
                 size="sm"
                 onClick={() => {
                   api.app.writeClipboard(command);
-                  toast.info('Copied', `Run ${command} in Terminal.`);
+                  toast.info('Copied', upgradeHint(u.channel, command));
                 }}
               >
                 Copy “{command}”

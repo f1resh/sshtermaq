@@ -1166,7 +1166,7 @@ export interface AppInfo {
   platform: string;
   userDataDir: string;
   portable: boolean;
-  /** How this copy was installed: the Store updates its package; Homebrew has its own upgrade command. */
+  /** How this copy was installed: the Store updates its package; Homebrew and winget have upgrade commands. */
   installChannel: InstallChannel;
   /** Version checks are possible (not a Store package, no --no-update-check). */
   updateChecks: boolean;
@@ -1179,7 +1179,8 @@ export interface AppInfo {
  *  itself runs as administrator). */
 export type AdminTerminals = 'none' | 'prompt' | 'always';
 
-export type InstallChannel = 'store' | 'homebrew' | 'other';
+/** 'installer': the Windows installer for all users, by hand or through winget. */
+export type InstallChannel = 'store' | 'homebrew' | 'installer' | 'other';
 
 /** update:check: the latest published release on GitHub. */
 export interface UpdateCheckResult {

@@ -10,9 +10,9 @@ them depends on another.
 
 | Part | What it tests | Framework | Where | Automated | Size | Run time |
 |---|---|---|---|---|---|---|
-| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, S3 (signing, sign-in, the HTTP client, the S3 file system), proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files), the version check, snippets (storage, tags, export and import), the folder of an SSH terminal's shell | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 13 suites, 378 test cases | about 2 minutes |
+| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, S3 (signing, sign-in, the HTTP client, the S3 file system), proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files), the version check, snippets (storage, tags, export and import), the folder of an SSH terminal's shell | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 13 suites, 379 test cases | about 2 minutes |
 | **UI unit tests** | pure TypeScript logic of the React UI: keyboard mapping, quick connect parser, file manager paths and shortcuts, tab titles and persistence, pane closing, SFTP panel, focus and sidebar actions, built-in themes and colour schemes, version and build id in About, the macOS key bindings and menu bar, UI errors reported to the app log; the bridge contract between the UI, the native host and the mock backend; local terminal labels, sessions, restore, quick connect and reported folders; tab and pane names; the .DS_Store default per system; finished transfers' times; the font picker's lists; Credentials (which sessions and logins use a key or a login, how a login signs in, names; unlocking and retrying when they are locked; what an import did); the tabs a reloaded window gets back; host names (the cases shared with the native check); the question before a link connects; imported sessions that run a command on this computer; the s3:// path of a file or folder; the version check (when it asks, what it offers, skip and remind me tomorrow); "Allow old SHA-1 RSA" in saved sessions; the WebGL renderer's font check (DOM for fonts a canvas can't draw); snippets (placeholders, what a run sends and where, why it can't run, tags, the password warning, the tree); where SFTP opened from a terminal starts | Vitest 4 | `ui/src/**/*.test.ts`, next to the code | yes | 33 files, 307 tests | under 2 seconds |
-| **UI browser tests** | the React UI in a real browser (Edge on Windows) against the mock backend, in the Windows and the macOS layout: welcome screen, title bar, session editor (every field saved), sidebar (sessions and folders), status bar, command palette, connecting, terminal input and output, quick connect, split panes, restarting after a lost connection, opening local terminals (also from quick connect), download / upload / move under a new name, renaming tabs and panes, names after a restart, the SFTP panel (also starting in the terminal's folder), the two-pane file manager, import and export, the key generator, settings (every setting saved), Credentials (keys, logins, remembered passphrases, the master password, export and import), links asking before they connect, S3 sessions, a changed host key, the version check, old servers that only speak ssh-rsa, snippets | Playwright Test | `ui/e2e/*.spec.ts` | yes | 33 files, 203 tests, each run twice (406, of which 9 skip because they are for the other system) | about 13 minutes |
+| **UI browser tests** | the React UI in a real browser (Edge on Windows) against the mock backend, in the Windows and the macOS layout: welcome screen, title bar, session editor (every field saved), sidebar (sessions and folders), status bar, command palette, connecting, terminal input and output, quick connect, split panes, restarting after a lost connection, opening local terminals (also from quick connect), download / upload / move under a new name, renaming tabs and panes, names after a restart, the SFTP panel (also starting in the terminal's folder), the two-pane file manager, import and export, the key generator, settings (every setting saved), Credentials (keys, logins, remembered passphrases, the master password, export and import), links asking before they connect, S3 sessions, a changed host key, the version check, old servers that only speak ssh-rsa, snippets | Playwright Test | `ui/e2e/*.spec.ts` | yes | 33 files, 204 tests, each run twice (408, of which 10 skip because they are for the other system) | about 13 minutes |
 | **End-to-end and visual checks** | the whole UI, either inside the real app or in a browser against the mock backend | Playwright scripts | `ui/scripts/app.mjs`, `ui/scripts/shot.mjs`, `ui/scripts/checks/` | no, run by hand | `checks/local-terminal.mjs`, `checks/terminal-fonts.mjs`, `checks/reload-and-second-start.mjs`, `checks/update-check.mjs`, `checks/backdrop.mjs`, `checks/ssh-credentials.mjs`, `checks/s3.mjs`, `checks/s3-aws.mjs` (internet) | seconds to minutes |
 
 The browser tests cover the main screens and dialogs, not yet the host key and password prompts or the color scheme
@@ -218,7 +218,7 @@ TEST_CASE("ssh: password authentication, shell echo and exit code", "[ssh]") {
 
 ## 5. What is tested
 
-### Native tests (378 test cases)
+### Native tests (379 test cases)
 
 347 run by default; `putty: real registry smoke test`, `codepage (Windows): regenerate the tables` and the two `proxy exit child` helpers are hidden. The **Needs** column shows the tool without which a
 test case is skipped. On macOS every suite runs; its `platform_ui` has the macOS local files tests (listed after
@@ -348,7 +348,7 @@ Local echo / line editing, proxy rules, sockets, SOCKS5 handshake, Raw / Telnet 
 | local: closing ends the shell, cleanly and once | `[local]` |  | `local_transport_tests.cpp` |
 | local: a missing start folder fails with a readable reason | `[local]` |  | `local_transport_tests.cpp` |
 
-#### platform — `st_test_platform.exe` (35)
+#### platform — `st_test_platform.exe` (36)
 
 The platform layer's tier 0 (`native/src/platform/sys`): what every OS's implementation must do the same way (files and atomic writes, UTF-8 paths, file names, whether letter case counts in a folder, environment, time, secrets, code pages, registry), the pseudo-terminals of local terminals (`[pty]`: output and exit code, input, resize, environment, a non-ASCII start folder, ending the program with what it started, errors, the shell list; Windows: ConPTY with `cmd.exe`; POSIX: `/bin/sh`, also that the program gets default signal handling), plus each OS's own rules: on Windows NTFS names, the Mark-of-the-Web and the check that the code page tables other OSes use are Windows' own (`[.generate]` rewrites them from Windows); on macOS (33 cases there) APFS names, the Local Network hint of failed connects, private atomic writes, executable types and the quarantine attribute (`[.keychain]` tries the real Keychain), the serial port listing, serial ports driven through a pseudo-terminal (data both ways, exclusive use, a vanished device, settings macOS lacks) and the `SSH_AUTH_SOCK` agent client against OpenSSH's `ssh-agent` (skipped without it). Uses no test servers, so it builds on every OS first. *Kind: unit (file system, pseudo-terminals, ssh-agent).* Source: [native/tests/platform](../native/tests/platform) (`common/` plus the OS's folder).
 
@@ -374,6 +374,7 @@ The platform layer's tier 0 (`native/src/platform/sys`): what every OS's impleme
 | codepage (Windows): the single-byte tables are Windows' own | `[platform][codepage]` |  | `codepage_win_tests.cpp` |
 | codepage (Windows): the lead bytes are Windows' own | `[platform][codepage]` |  | `codepage_win_tests.cpp` |
 | codepage (Windows): regenerate the tables | `[.generate]` | hidden: runs only when its tag is given (rewrites the tables) | `codepage_win_tests.cpp` |
+| installed copy: only the folder the uninstall entry names | `[platform][install]` | a registry key of the test's own: no entry, the folder as Inno Setup writes it, another copy beside it, a folder that is gone | `installed_copy_win_tests.cpp` |
 | pty (Windows): ConPTY is there on the Windows versions we build for | `[platform][pty]` |  | `pty_win_tests.cpp` |
 | pty (Windows): runs a program, passes its output and exit code | `[platform][pty]` |  | `pty_win_tests.cpp` |
 | pty (Windows): input, resize, environment and a non-ASCII start folder | `[platform][pty]` |  | `pty_win_tests.cpp` |
@@ -818,8 +819,8 @@ and from the Default Settings template. Source:
 #### `updates.test.ts` (13)
 
 The version check: versions compare as numbers; a check is due once a day (also after the clock went back); the
-notice only for a newer version that is not skipped or put off; only the project's release pages open; Homebrew's
-upgrade command. In the app (fake timers, the bridge mocked): the first check 5 s after start and none more that day;
+notice only for a newer version that is not skipped or put off; only the project's release pages open; the upgrade
+commands of Homebrew and winget. In the app (fake timers, the bridge mocked): the first check 5 s after start and none more that day;
 a window left open asks again after a day; a check earlier today offers what it found without asking; the setting off
 means no request but "Check now" asks; a Store package or `--no-update-check` never asks; "Remind me tomorrow" and
 "Check now"; "Skip this version" and the next version; a failed check keeps what was known and counts as the day's
@@ -1019,7 +1020,7 @@ shell; a failed question is a reason, not an error; the "Terminal folder" button
 
 Source: [ui/src/components/snippets/snippetModel.test.ts](../ui/src/components/snippets/snippetModel.test.ts).
 
-### UI browser tests (203 tests, each run as `windows` and `macos`; those marked for one system skip in the other's layout)
+### UI browser tests (204 tests, each run as `windows` and `macos`; those marked for one system skip in the other's layout)
 
 Source: [ui/e2e](../ui/e2e).
 
@@ -1144,6 +1145,7 @@ Source: [ui/e2e](../ui/e2e).
 | `updates.spec.ts` | up to date: no chip; About says so; the setting off means no request at the next start |
 | `updates.spec.ts` | a failed check says why in About, and nothing shows in the title bar |
 | `updates.spec.ts` | Homebrew: the menu copies `brew upgrade --cask sshtermaq` |
+| `updates.spec.ts` | the Windows installer: the menu and About copy `winget upgrade f1resh.SSHTermaq` and say winget can be behind (Windows) |
 | `updates.spec.ts` | a Store package: no request, no chip, no Updates section |
 | `sha1rsa.spec.ts` | an old server (the mock's `old-rsa.example.test`): the banner says what to turn on; "Algorithm settings" opens the editor there; the switch shows the weak warning; saved, the session connects |
 | `sha1rsa.spec.ts` | other sessions: the switch is off and nothing is weak |

@@ -61,5 +61,14 @@ export function isReleasePage(url: string): boolean {
 
 /** The command that upgrades this copy, if it has one. */
 export function upgradeCommand(channel: string): string | null {
-  return channel === 'homebrew' ? 'brew upgrade --cask sshtermaq' : null;
+  if (channel === 'homebrew') return 'brew upgrade --cask sshtermaq';
+  if (channel === 'installer') return 'winget upgrade f1resh.SSHTermaq';
+  return null;
+}
+
+/** What to do with the copied command. A new version reaches winget only after a review there. */
+export function upgradeHint(channel: string, command: string): string {
+  return channel === 'installer'
+    ? `Run ${command} in a terminal. If it finds no upgrade, winget does not have this version yet: use the release page.`
+    : `Run ${command} in Terminal.`;
 }

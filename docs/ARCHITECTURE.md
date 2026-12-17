@@ -166,6 +166,9 @@ When to ask is the page's choice (`ui/src/store/updates.ts`: 5 s after start, th
 version and "remind me tomorrow" in `state.json` under `updateCheck`; the setting `behavior.checkForUpdates`). It is
 refused in a Store package (`sys::installChannel()`: `GetCurrentPackageFullName`) and with `--no-update-check`
 (`app:info` says so in `installChannel` / `updateChecks`); `ui/scripts/app.mjs` passes that flag unless asked not to.
+The notice offers an upgrade command where one fits: Homebrew's for a cask, `winget upgrade f1resh.SSHTermaq` for the
+Windows installer's copy (its uninstall entry under HKLM names the folder the app runs from, `win/sys/InstalledCopy`).
+A zip, a portable copy and one installed for a single user only get the release page.
 
 **macOS decision** (step B3 of the port, measured with [native/tools/hostprobe](../native/tools/hostprobe/README.md)):
 `callAsyncJavaScript` moves about 225 MB/s, 4× what xterm.js can render, passes the messages as data (never as
@@ -235,9 +238,9 @@ breaks existing installs. Change one only with a migration that reads the old va
 | Backup format tag `sshtermaq-sessions`; snippets export format tag `sshtermaq-snippets` | `native/src/importers/Importers.cpp`, `native/src/store/Snippets.cpp` | exported backups / snippet files no longer import |
 | Partial download suffix `.st-partial` and its record `.st-partial.info` (JSON: `remote`, `size`, `mtime`) | `native/src/sftp/TransferEngine.cpp` | interrupted downloads no longer resume (they start over) |
 | Microsoft Store identity `PavelAKulov.SSHTermaq` and publisher | `scripts/windows/AppxManifest.xml.in` (set by Partner Center) | the Store no longer accepts the package as an update |
-| Installer `AppId` `{6C8B2E0B-…}` | `scripts/windows/installer.iss` | an upgrade installs a second copy instead of replacing the first |
+| Installer `AppId` `{6C8B2E0B-…}` | `scripts/windows/installer.iss`, `native/src/platform/win/sys/InstalledCopy.h` | an upgrade installs a second copy instead of replacing the first; the update notice no longer offers winget |
 | macOS bundle identifier `io.github.f1resh.sshtermaq` | `native/res/macos/Info.plist.in` | macOS treats it as another app: the local network permission is asked again, macOS's own files for the app (caches, saved window state) start over, and the Homebrew cask's `zap` paths no longer match |
-| Package names: Store / winget ID `9PPK5DXCRQRC`, Homebrew `f1resh/tap/sshtermaq` | the Store listing, the `f1resh/homebrew-tap` repository | install commands in the README, on the website and in lists stop working |
+| Package names: Store ID `9PPK5DXCRQRC`, winget `f1resh.SSHTermaq`, Homebrew `f1resh/tap/sshtermaq` | the Store listing, the `f1resh/homebrew-tap` repository | install commands in the README, on the website and in lists, and the upgrade command the app offers (`ui/src/store/updatesModel.ts`), stop working |
 
 ## Module ownership
 

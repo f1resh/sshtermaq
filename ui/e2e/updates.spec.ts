@@ -9,7 +9,7 @@ import type { Page } from '@playwright/test';
 interface MockUpdates {
   latest?: string;
   error?: string;
-  channel?: 'store' | 'homebrew' | 'other';
+  channel?: 'store' | 'homebrew' | 'installer' | 'other';
   requests?: number;
 }
 
@@ -49,7 +49,7 @@ test.describe('version check', () => {
 
     await chip(app).click();
     await expect(app.getByText('Version 1.3.0 is available', { exact: true })).toBeVisible();
-    await expect(app.getByRole('menuitem', { name: /brew upgrade/ })).toHaveCount(0);  // not a Homebrew copy
+    await expect(app.getByRole('menuitem', { name: /^Copy/ })).toHaveCount(0);  // a zip, portable or disk image copy
     await app.getByRole('menuitem', { name: 'Open release page' }).click();
     await expect.poll(() => opened(app)).toEqual(['https://github.com/f1resh/sshtermaq/releases/tag/1.3.0']);
 
@@ -129,6 +129,22 @@ test.describe('version check', () => {
     await chip(app).click({ timeout: 10_000 });
     await app.getByRole('menuitem', { name: 'Copy “brew upgrade --cask sshtermaq”' }).click();
     await expect.poll(() => app.evaluate(() => (globalThis as { __mockClipboard?: string }).__mockClipboard)).toBe('brew upgrade --cask sshtermaq');
+  });
+
+  test('the Windows installer: the menu and About offer the winget command and say it can be behind', async ({ app, os }) => {
+    test.skip(os !== 'win32', 'Windows only');
+    const command = 'winget upgrade f1resh.SSHTermaq';
+    const clipboard = () => app.evaluate(() => (globalThis as { __mockClipboard?: string }).__mockClipboard);
+    await load(app, { latest: '1.3.0', channel: 'installer' });
+    await chip(app).click({ timeout: 10_000 });
+    await app.getByRole('menuitem', { name: `Copy “${command}”` }).click();
+    await expect.poll(clipboard).toBe(command);
+    await expect(app.getByText(/winget does not have this version yet/)).toBeVisible();
+
+    await app.evaluate(() => void ((globalThis as { __mockClipboard?: string }).__mockClipboard = ''));
+    const updates = await openAbout(app);
+    await updates.getByRole('button', { name: `Copy “${command}”` }).click();
+    await expect.poll(clipboard).toBe(command);
   });
 
   test('a Store package: no request, no chip, no Updates section', async ({ app }) => {

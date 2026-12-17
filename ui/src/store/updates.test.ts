@@ -14,6 +14,7 @@ import {
   offered,
   parseVersion,
   upgradeCommand,
+  upgradeHint,
   type UpdateState
 } from './updatesModel';
 
@@ -57,12 +58,15 @@ describe('update rules', () => {
     expect(offered({}, '1.2.0', now)).toBeNull();
   });
 
-  it('only the project release pages open; Homebrew has its own command', () => {
+  it('only the project release pages open; Homebrew and winget have a command', () => {
     expect(isReleasePage(page('1.3.0'))).toBe(true);
     expect(isReleasePage(page('v1.3.0'))).toBe(true);
     for (const bad of ['https://github.com/f1resh/sshtermaq/releases/tag/1.3.0/../x', 'https://evil.example/f1resh/sshtermaq/releases/tag/1.3.0', 'http://github.com/f1resh/sshtermaq/releases/tag/1.3.0', page('1.3.0') + '?x=1'])
       expect(isReleasePage(bad)).toBe(false);
     expect(upgradeCommand('homebrew')).toBe('brew upgrade --cask sshtermaq');
+    expect(upgradeCommand('installer')).toBe('winget upgrade f1resh.SSHTermaq');
+    expect(upgradeHint('installer', 'winget upgrade f1resh.SSHTermaq')).toContain('winget does not have this version yet');
+    expect(upgradeHint('homebrew', 'brew upgrade')).toBe('Run brew upgrade in Terminal.');
     expect(upgradeCommand('other')).toBeNull();
     expect(upgradeCommand('store')).toBeNull();
   });

@@ -1,9 +1,12 @@
 #include "platform/Platform.h"
 
 #include "platform/detail/WinApi.h"
+#include "platform/win/sys/InstalledCopy.h"
 #include "platform/win/sys/WinVersion.h"
 
+#include <filesystem>
 #include <optional>
+#include <string>
 
 namespace st::sys {
 
@@ -18,6 +21,14 @@ std::optional<RTL_OSVERSIONINFOW> realVersion() {
     auto fn = ntdll ? reinterpret_cast<RtlGetVersionFn>(reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlGetVersion"))) : nullptr;
     if (!fn || fn(&v) != 0) return std::nullopt;
     return v;
+}
+
+std::filesystem::path programFolder() {
+    std::wstring path(32768, L'\0');
+    const DWORD n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (!n || n >= path.size()) return {};
+    path.resize(n);
+    return std::filesystem::path(path).parent_path();
 }
 
 }  // namespace
@@ -50,10 +61,11 @@ const char* installChannel() {
     using Fn = LONG(WINAPI*)(UINT32*, PWSTR);
     HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
     auto fn = kernel ? reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(kernel, "GetCurrentPackageFullName"))) : nullptr;
-    if (!fn) return "other";
     UINT32 length = 0;
-    const LONG rc = fn(&length, nullptr);
-    return rc == ERROR_INSUFFICIENT_BUFFER ? "store" : "other";
+    if (fn && fn(&length, nullptr) == ERROR_INSUFFICIENT_BUFFER) return "store";
+    // For all users only (HKLM): the winget package is that installer, and winget does not upgrade a copy installed
+    // for one user with it.
+    return installedIn(HKEY_LOCAL_MACHINE, kUninstallKey, programFolder()) ? "installer" : "other";
 }
 
 }  // namespace st::sys

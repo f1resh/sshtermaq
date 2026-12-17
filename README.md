@@ -149,7 +149,7 @@ Get the files from the [latest release](https://github.com/f1resh/sshtermaq/rele
 | Keys | Key generator (Ed25519, RSA, ECDSA), inspect and convert between OpenSSH and PPK; save a new key straight to Credentials |
 | Import/export | PuTTY registry and `.reg` files, PuTTY for macOS / Unix's `~/.putty`, `~/.ssh/config` (ProxyJump, forwards, ...), JSON backup; export sessions to a PuTTY `.reg` file. Sessions that would run a command on this computer are marked, with the command shown |
 | Links | `ssh://`, `sftp://`, `scp://` and `telnet://` links open in SSHTermaq, after asking (any local command they would run is shown) |
-| New versions | Once a day the app asks GitHub whether a newer version is out and shows a chip in the title bar (release page, remind me tomorrow, skip this version). It never downloads anything; turn it off in Settings › About. The Microsoft Store version is updated by the Store instead |
+| New versions | Once a day the app asks GitHub whether a newer version is out and shows a chip in the title bar (release page, the winget or Homebrew upgrade command where it fits, remind me tomorrow, skip this version). It never downloads anything; turn it off in Settings › About. The Microsoft Store version is updated by the Store instead |
 
 The file manager:
 

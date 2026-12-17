@@ -16,7 +16,9 @@ std::string osVersion();
  * How this copy was installed, for the version check (app/UpdateCheck.h):
  * - "store": a Microsoft Store (MSIX) package; the Store updates it, so there is no check;
  * - "homebrew": a Homebrew cask (its folder in Caskroom exists); the advice is `brew upgrade --cask sshtermaq`;
- * - "other": the installer (also through winget), the zip, a portable copy, the disk image.
+ * - "installer": the Windows installer, for all users (by hand or through winget, which upgrades both); the advice is
+ *   `winget upgrade f1resh.SSHTermaq`;
+ * - "other": installed for one user, the zip, a portable copy, the disk image.
  */
 const char* installChannel();
 
