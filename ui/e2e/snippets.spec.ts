@@ -119,7 +119,13 @@ test.describe('snippets', () => {
     await snippetItem(app, 'Load and uptime').click();
     await expect(terms.filter({ hasText: 'load average' })).toHaveCount(1);   // a plain click: the active pane only
 
-    await snippetItem(app, 'Disk usage').click({ modifiers: [ALL_PANES(os)] });
+    const disk = snippetItem(app, 'Disk usage');
+    if (os === 'win32' && process.platform === 'darwin') {
+      // The Windows layout in a browser on a Mac, where Ctrl+click is a right-click and no click arrives: send the click itself.
+      await disk.dispatchEvent('click', { ctrlKey: true });
+    } else {
+      await disk.click({ modifiers: [ALL_PANES(os)] });
+    }
     await expect(terms.nth(0)).toContainText('Filesystem');
     await expect(terms.nth(1)).toContainText('Filesystem');
   });

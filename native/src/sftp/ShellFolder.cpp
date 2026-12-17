@@ -36,6 +36,8 @@ std::string shellFolderScript() {
     // One line, no single quotes. $PPID is this connection's sshd process: the login shell `exec`s into sh. The
     // terminal's shell is its only child with a terminal (tpgid > 0); the leader of that terminal's foreground group must
     // be a shell (at its prompt), whose folder is read.
+    // A case inside $(...) needs "(pattern)": bash 3.2, which is sh on macOS, and ksh93 take a bare "pattern)" as the end
+    // of the $(...) and reject the whole script.
     return "echo ST-CWD-BEGIN; r=; g=; s=$PPID; "
            "t=$(ps -A -o pid= -o ppid= -o tpgid= -o comm= 2>/dev/null); "
            "if [ -z \"$t\" ]; then r=ps; fi; "
@@ -50,7 +52,7 @@ std::string shellFolderScript() {
            "fi; "
            "if [ -z \"$r\" ]; then "
            "d=$(readlink /proc/$g/cwd 2>/dev/null); "
-           "if [ -z \"$d\" ]; then d=$(lsof -a -p $g -d cwd -Fn 2>/dev/null | while IFS= read -r l; do case \"$l\" in n*) echo \"${l#n}\";; esac; done); fi; "
+           "if [ -z \"$d\" ]; then d=$(lsof -a -p $g -d cwd -Fn 2>/dev/null | while IFS= read -r l; do case \"$l\" in (n*) echo \"${l#n}\";; esac; done); fi; "
            "if [ -z \"$d\" ]; then r=cwd; fi; "
            "fi; "
            "if [ -z \"$r\" ]; then printf \"ST-CWD:%s\" \"$d\"; echo; else echo \"ST-CWD-NONE:$r\"; fi; "
