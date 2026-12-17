@@ -96,7 +96,7 @@ export function SftpPanel({ paneId, visible, onClose }: SftpPanelProps) {
     const kept = pathRef.current;
     const shell = !kept && followsShell(pane.session) ? terminalFolder(pane.connId) : Promise.resolve(null);
     api.sftp
-      .open(pane.connId, { fileProtocol: pane.session.ssh.fileProtocol, parallelTransfers: fs.parallelTransfers })
+      .open(pane.connId, { fileProtocol: pane.session.ssh.fileProtocol, parallelTransfers: fs.parallelTransfers, filesAtOnce: fs.filesAtOnce })
       .then(async (r) => {
         if (!alive) {
           api.sftp.close(r.sftpId);

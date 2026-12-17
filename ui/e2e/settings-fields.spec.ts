@@ -86,6 +86,7 @@ test.describe('settings: every setting is saved', () => {
     await setAndCompare(app, 'File manager', [
       choose('When a file already exists', 'Overwrite if newer', 'files.defaultConflict', 'newer'),
       type('Parallel transfers per connection', '4', 'files.parallelTransfers', 4),
+      type('Files at once in a folder', '6', 'files.filesAtOnce', 6),
       flip('Keep modification times', 'files.preserveTimestamps', false),
       flip('Leave out .DS_Store and ._ files', 'files.skipMacFiles', !mac),
       flip('Show hidden files', 'files.showHidden', true),

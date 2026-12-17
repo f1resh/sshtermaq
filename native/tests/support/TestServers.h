@@ -54,6 +54,16 @@ struct TestSshServerOptions {
      * server-sig-algs, so a client can sign in with an RSA key only by signing with SHA-1.
      */
     bool onlySha1Rsa = false;
+    /** A far-away server: each SFTP answer is sent this many ms after its request came (requests under way at the same
+     *  time do not add up). */
+    int sftpDelayMs = 0;
+    /** SFTP channels one connection may have open (0 = any number), like OpenSSH's MaxSessions. */
+    int maxSftpChannels = 0;
+    /** Bytes one SFTP read returns at most (0 = 256 KiB). */
+    uint32_t sftpMaxRead = 0;
+    /** Serve SFTP with this command, run through execShell in sftpRoot (its "home"), instead of the built-in server:
+     *  OpenSSH's own sftp-server. Paths are the command's, not confined to sftpRoot. */
+    std::string sftpCommand;
 };
 
 /** A shell for exec requests that run real tools (ls, scp): Git for Windows' sh.exe (GNU coreutils and OpenSSH's scp
@@ -139,6 +149,8 @@ public:
     /** True if any logged event starts with `prefix`. */
     bool hasEvent(const std::string& prefix) const;
     void clearEvents();
+    /** Most files one SFTP channel had open at the same time. */
+    size_t peakOpenFiles() const;
 
     struct Impl;  // public so file-local helpers in the .cpp can name it
 

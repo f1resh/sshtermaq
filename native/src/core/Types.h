@@ -574,8 +574,10 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(RemoteCapabilities, resume, prec
 struct SftpOpenOptions {
     FileProtocol fileProtocol = FileProtocol::Auto;
     int parallelTransfers = 2;
+    /** Files of one folder transfer under way at once (1-8). */
+    int filesAtOnce = 4;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SftpOpenOptions, fileProtocol, parallelTransfers)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SftpOpenOptions, fileProtocol, parallelTransfers, filesAtOnce)
 
 struct TransferProgress {
     std::string transferId;

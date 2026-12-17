@@ -139,6 +139,13 @@ public:
     virtual std::unique_ptr<RemoteReader> openRead(const std::string& path, uint64_t offset = 0) = 0;
     virtual std::unique_ptr<RemoteWriter> openWrite(const std::string& path, const WriteSpec& spec) = 0;
 
+    /**
+     * The same files through calls that really overlap, for several files of one folder at once; nullptr when a call
+     * here waits for the one before it (SCP), or when the server allows no second channel. May block while it opens.
+     * Valid until close().
+     */
+    virtual std::shared_ptr<RemoteFs> parallel() { return nullptr; }
+
     /** Releases protocol resources (blocking). Further calls fail. */
     virtual void close() = 0;
 

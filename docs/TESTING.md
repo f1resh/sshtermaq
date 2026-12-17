@@ -10,7 +10,7 @@ them depends on another.
 
 | Part | What it tests | Framework | Where | Automated | Size | Run time |
 |---|---|---|---|---|---|---|
-| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, S3 (signing, sign-in, the HTTP client, the S3 file system), proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files), the version check, snippets (storage, tags, export and import), the folder of an SSH terminal's shell | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 13 suites, 372 test cases | about 2 minutes |
+| **Native tests** | the C++ backend: SSH, Telnet, Rlogin, Raw, local terminals, S3 (signing, sign-in, the HTTP client, the S3 file system), proxies, keys, PuTTY import, storage, sessions, file transfer, the host window policy, the platform layer (files, pseudo-terminals, drag & drop, local files), the version check, snippets (storage, tags, export and import), the folder of an SSH terminal's shell | Catch2 3, run by CTest | `native/tests/<module>/`, `native/tests/platform/` | yes | 13 suites, 378 test cases | about 2 minutes |
 | **UI unit tests** | pure TypeScript logic of the React UI: keyboard mapping, quick connect parser, file manager paths and shortcuts, tab titles and persistence, pane closing, SFTP panel, focus and sidebar actions, built-in themes and colour schemes, version and build id in About, the macOS key bindings and menu bar, UI errors reported to the app log; the bridge contract between the UI, the native host and the mock backend; local terminal labels, sessions, restore, quick connect and reported folders; tab and pane names; the .DS_Store default per system; finished transfers' times; the font picker's lists; Credentials (which sessions and logins use a key or a login, how a login signs in, names; unlocking and retrying when they are locked; what an import did); the tabs a reloaded window gets back; host names (the cases shared with the native check); the question before a link connects; imported sessions that run a command on this computer; the s3:// path of a file or folder; the version check (when it asks, what it offers, skip and remind me tomorrow); "Allow old SHA-1 RSA" in saved sessions; the WebGL renderer's font check (DOM for fonts a canvas can't draw); snippets (placeholders, what a run sends and where, why it can't run, tags, the password warning, the tree); where SFTP opened from a terminal starts | Vitest 4 | `ui/src/**/*.test.ts`, next to the code | yes | 33 files, 307 tests | under 2 seconds |
 | **UI browser tests** | the React UI in a real browser (Edge on Windows) against the mock backend, in the Windows and the macOS layout: welcome screen, title bar, session editor (every field saved), sidebar (sessions and folders), status bar, command palette, connecting, terminal input and output, quick connect, split panes, restarting after a lost connection, opening local terminals (also from quick connect), download / upload / move under a new name, renaming tabs and panes, names after a restart, the SFTP panel (also starting in the terminal's folder), the two-pane file manager, import and export, the key generator, settings (every setting saved), Credentials (keys, logins, remembered passphrases, the master password, export and import), links asking before they connect, S3 sessions, a changed host key, the version check, old servers that only speak ssh-rsa, snippets | Playwright Test | `ui/e2e/*.spec.ts` | yes | 33 files, 203 tests, each run twice (406, of which 9 skip because they are for the other system) | about 13 minutes |
 | **End-to-end and visual checks** | the whole UI, either inside the real app or in a browser against the mock backend | Playwright scripts | `ui/scripts/app.mjs`, `ui/scripts/shot.mjs`, `ui/scripts/checks/` | no, run by hand | `checks/local-terminal.mjs`, `checks/terminal-fonts.mjs`, `checks/reload-and-second-start.mjs`, `checks/update-check.mjs`, `checks/backdrop.mjs`, `checks/ssh-credentials.mjs`, `checks/s3.mjs`, `checks/s3-aws.mjs` (internet) | seconds to minutes |
@@ -218,7 +218,7 @@ TEST_CASE("ssh: password authentication, shell echo and exit code", "[ssh]") {
 
 ## 5. What is tested
 
-### Native tests (372 test cases)
+### Native tests (378 test cases)
 
 347 run by default; `putty: real registry smoke test`, `codepage (Windows): regenerate the tables` and the two `proxy exit child` helpers are hidden. The **Needs** column shows the tool without which a
 test case is skipped. On macOS every suite runs; its `platform_ui` has the macOS local files tests (listed after
@@ -563,6 +563,12 @@ File manager backend over SFTP and SCP: browsing, transfers, conflicts, resume, 
 | tree walks: links to folders are followed unless they lead back; links to files copy the file | `[sftp][tree][links]` |  | `tree_walk_tests.cpp` |
 | tree walks: the executable bit (the bits arrive on macOS, setuid never; uploads from Windows 0644) | `[sftp][tree][mode]` |  | `tree_walk_tests.cpp` |
 | tree walks: local links to folders are followed on upload unless they lead back (Windows: junctions) | `[sftp][tree][links]` |  | `tree_walk_tests.cpp` |
+| folder, several files at once: the same files as one after another | `[sftp][transfer][parallel]` | 1, 4 and 8 at once: download, upload and move of a tree with empty, small and multi-request files; times kept | `folder_parallel_tests.cpp` |
+| folder, several files at once: how many, and the gain on a far-away server | `[sftp][transfer][parallel]` | answers 25 ms late: never more files open than allowed, 4 at once at least 3 times as fast, both ways | `folder_parallel_tests.cpp` |
+| folder, several files at once: the server's answers | `[sftp][transfer][parallel]` | no second channel allowed, short reads, the connection lost | `folder_parallel_tests.cpp` |
+| folder, several files at once: OpenSSH's own sftp-server | `[sftp][transfer][parallel][openssh]` | both ways, over existing files, move, times, a non-ASCII name; Git for Windows' or the system's `sftp-server` | `folder_parallel_tests.cpp` |
+| folder, several files at once: files that exist | `[sftp][transfer][parallel]` | one question at a time while the others go on, "for all", a new name that is free in the whole folder | `folder_parallel_tests.cpp` |
+| folder, several files at once: errors and cancelling | `[sftp][transfer][parallel]` | nothing half done is left; closing the session | `folder_parallel_tests.cpp` |
 | transfer: move | `[sftp][transfer]` |  | `transfer_tests.cpp` |
 | transfer: uploads merge into existing folders | `[sftp][transfer]` |  | `transfer_tests.cpp` |
 | transfer: folder transfers report the listing before copying | `[sftp][transfer]` |  | `transfer_tests.cpp` |
@@ -1298,6 +1304,7 @@ build\vs\Debug\st_testserver.exe --port 2222 --sftp off --exec-shell sh   # SCP-
 | `--sftp on\|off` | `off` refuses SFTP, so clients fall back to SCP |
 | `--exec-shell sh\|PATH` | run commands through a real shell; `sh` is Git for Windows' `sh.exe` (`git` works too) or `/bin/sh` on macOS |
 | `--only-sha1-rsa` | play a server older than OpenSSH 7.2: an RSA host key offered only as `ssh-rsa`, and only SHA-1 signatures accepted from RSA keys |
+| `--delay MS` | a far-away server: every SFTP answer comes `MS` milliseconds after its request |
 
 The line `events` on its input prints what the server saw so far (`connect`, `auth:password:ok`, `auth:kbdint:ok`,
 `auth:publickey:ok`, `direct-tcpip:<host>:<port>`, `shell`, `disconnect`, ...), then a line `.`.

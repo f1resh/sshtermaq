@@ -599,6 +599,8 @@ export interface AppSettings {
     skipMacFiles: boolean;
     /** Parallel transfers per connection (1-6). */
     parallelTransfers: number;
+    /** Files of one folder transfer under way at once (1-8). */
+    filesAtOnce: number;
   };
 }
 
@@ -831,6 +833,8 @@ export interface SftpOpenOptions {
   fileProtocol?: FileProtocol;
   /** Parallel transfers for this connection (1-6, default 2). */
   parallelTransfers?: number;
+  /** Files of one folder transfer under way at once (1-8, default 4). */
+  filesAtOnce?: number;
 }
 
 /** The folder the shell of an SSH terminal is in (sftp.shellFolder): a path, or why it isn't known. */

@@ -1,7 +1,7 @@
 // Standalone test SSH server for manual / end-to-end testing.
 // Usage: st_testserver [--port N] [--user U] [--password P] [--sftp-root DIR] [--authorized-keys FILE]
 //                      [--banner TEXT] [--host-key-type ed25519|rsa|ecdsa] [--host-key-file FILE]
-//                      [--sftp on|off] [--exec-shell sh|PATH] [--only-sha1-rsa]
+//                      [--sftp on|off] [--exec-shell sh|PATH] [--only-sha1-rsa] [--delay MS]
 //   --host-key-file F    use the host key in F (OpenSSH private key); a missing F is created with a new key of
 //                        --host-key-type, so a restarted server keeps its key
 //   --sftp off           refuse the SFTP subsystem (clients fall back to SCP)
@@ -9,6 +9,7 @@
 //                        sh.exe on Windows ("git" works too), /bin/sh elsewhere
 //   --only-sha1-rsa      play a server older than OpenSSH 7.2: an RSA host key offered only as ssh-rsa, and only SHA-1
 //                        signatures accepted from RSA user keys (implies --host-key-type rsa)
+//   --delay MS           a far-away server: every SFTP answer comes MS milliseconds after its request
 // Prints "LISTENING <port> <host key fingerprint>" and runs until stdin is closed or Ctrl+C. The line "events" on
 // stdin prints what the server saw so far (connect, auth:password:ok, direct-tcpip:host:port, ...), then ".".
 #include "TestServers.h"
@@ -66,6 +67,7 @@ int main(int argc, char** argv) {
             else if (k == "--host-key-file") o.hostKeyFile = value();
             else if (k == "--sftp") o.enableSftp = value() != "off";
             else if (k == "--only-sha1-rsa") o.onlySha1Rsa = true;
+            else if (k == "--delay") o.sftpDelayMs = std::stoi(value());
             else if (k == "--exec-shell") {
                 const std::string v = value();
                 o.execShell = v == "sh" || v == "git" ? st::test::posixShell() : std::filesystem::path(v);

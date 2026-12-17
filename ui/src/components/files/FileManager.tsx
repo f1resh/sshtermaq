@@ -104,7 +104,7 @@ export function FileManager({ paneId, visible }: { paneId: string; visible: bool
     let id: string | null = null;
     setSftpError('');
     api.sftp
-      .open(conn.connId, { fileProtocol: session.ssh.fileProtocol, parallelTransfers: fs.parallelTransfers })
+      .open(conn.connId, { fileProtocol: session.ssh.fileProtocol, parallelTransfers: fs.parallelTransfers, filesAtOnce: fs.filesAtOnce })
       .then((r) => {
         if (!alive) {
           api.sftp.close(r.sftpId);

@@ -393,7 +393,8 @@ export function createDefaultSettings(): AppSettings {
       preserveTimestamps: true,
       // Finder's .DS_Store / ._ files exist only on macOS; elsewhere a ._ file is a real file.
       skipMacFiles: isMac,
-      parallelTransfers: 2
+      parallelTransfers: 2,
+      filesAtOnce: 4
     }
   };
 }

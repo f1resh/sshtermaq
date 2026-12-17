@@ -199,6 +199,7 @@ public:
         return c;
     }
     bool lost() const override { return conn_->closed.load() || closed_.load(); }
+    std::shared_ptr<RemoteFs> parallel() override { return shared_from_this(); }  // every call is its own request
 
     std::string home() override {
         if (!conn_->bucket.empty()) return normalizePath(conn_->startPath);

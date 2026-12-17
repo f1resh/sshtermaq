@@ -375,6 +375,12 @@ function FilesPage() {
         <SettingRow label="Parallel transfers per connection" description="Applies to file manager tabs opened from now on.">
           <NumberInput value={f.parallelTransfers} min={1} max={6} onChange={(parallelTransfers) => update({ files: { parallelTransfers } })} />
         </SettingRow>
+        <SettingRow
+          label="Files at once in a folder"
+          description="More is faster for many small files, above all on a server far away. SCP always copies one at a time. Applies to connections opened from now on."
+        >
+          <NumberInput value={f.filesAtOnce} min={1} max={8} onChange={(filesAtOnce) => update({ files: { filesAtOnce } })} />
+        </SettingRow>
         <ToggleRow label="Keep modification times" description="Copies get the original file's date, which Synchronize relies on." checked={f.preserveTimestamps} onChange={(preserveTimestamps) => update({ files: { preserveTimestamps } })} />
         <ToggleRow
           label="Leave out .DS_Store and ._ files"

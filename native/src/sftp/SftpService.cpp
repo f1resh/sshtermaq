@@ -210,7 +210,7 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
             if (!c) throw SftpError("Not connected");
             t.reset();
             rfs = openS3Fs(std::move(c));
-            return registerSession(connId, rfs, opts.parallelTransfers);
+            return registerSession(connId, rfs, opts);
         }
         SshTransport* ssh = t->asSsh();
         if (!ssh) throw SftpError("File transfer is only available on SSH and S3 connections");
@@ -240,7 +240,7 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
             }
             if (!sftpError.empty()) applog::info("sftp: " + sftpError + "; using SCP on " + connId);
         }
-        return registerSession(connId, rfs, opts.parallelTransfers);
+        return registerSession(connId, rfs, opts);
     }
 
     /** The folder the shell of SSH connection `connId` is in (sftp:shellFolder): {path} or {reason}. Noted in the
@@ -263,12 +263,12 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
         return r.path.empty() ? Json{{"reason", r.reason}} : Json{{"path", r.path}};
     }
 
-    Json registerSession(const std::string& connId, const std::shared_ptr<RemoteFs>& rfs, int parallelTransfers) {
+    Json registerSession(const std::string& connId, const std::shared_ptr<RemoteFs>& rfs, const SftpOpenOptions& opts) {
         auto s = std::make_shared<SftpSession>();
         s->id = newUuid();
         s->connId = connId;
         s->fs = rfs;
-        engine->addQueue(s->id, rfs, parallelTransfers);
+        engine->addQueue(s->id, rfs, opts.parallelTransfers, opts.filesAtOnce);
         {
             std::lock_guard lk(m);
             byId[s->id] = s;

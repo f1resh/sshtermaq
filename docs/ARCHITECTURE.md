@@ -291,7 +291,16 @@ Native layering (`native/src/sftp`):
   BusyBox / plain formats — and the scp protocol, one `scp -f` / `scp -t` channel per file). Every libssh call runs
   in bounded steps on the connection thread through `SshTransport::post`, so the terminal on the same connection
   stays responsive.
-- `TransferEngine` — one queue per remote session (1–6 workers), recursive planning (reported as `listing` with the
+- `SftpPipe` — a second SFTP channel for folders of many files. libssh's open, stat, close and set-times calls wait for
+  the server on the connection thread, so they never overlap and a small file costs 4 to 6 round trips. `SftpPipe`
+  speaks SFTP v3 itself for these per-file calls: requests are written to the channel, answers come through its data
+  callback and wake the thread that asked; the connection thread never waits. A download needs two round trips (open;
+  size and data), an upload three (exists?; open; data, close and time). `RemoteFs::parallel()` hands it out, opened by
+  the first folder; nullptr for SCP, or when the server refuses a second channel (then one file at a time, as before).
+  S3 returns itself: its calls are separate requests anyway. Single files still go through `SftpFs`.
+- `TransferEngine` — one queue per remote session (1–6 workers); inside a folder up to "Files at once in a folder" (1–8)
+  files under way: folders first, level by level, then the small files, with at most one file of 8 MB or more beside
+  them. The first error stops the others, recursive planning (reported as `listing` with the
   files found so far, before the copy starts; downloads onto a disk that ignores letter case number the names that
   differ only in case; uploads may leave out macOS Finder's `.DS_Store` / `._*` files), conflict policy per request
   (ask → `sftp:onConflict` / `sftp:resolveConflict`, one question per request at a time, "apply to all"), resume

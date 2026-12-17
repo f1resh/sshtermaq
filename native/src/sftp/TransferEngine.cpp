@@ -14,6 +14,8 @@
 #include <cstdio>
 #include <condition_variable>
 #include <deque>
+#include <exception>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -26,6 +28,9 @@ using namespace std::chrono_literals;
 namespace {
 
 constexpr auto kProgressInterval = std::chrono::milliseconds(100);
+/** Several files at once: one of this size or more is under way at a time. It fills the line by itself, and an S3 one
+ *  already moves in parallel parts. */
+constexpr uint64_t kBigFile = 8 * 1024 * 1024;
 constexpr const char* kPartialSuffix = ".st-partial";
 /** Next to a partial file: which version of the remote file it is the start of (remote path, size, time). */
 constexpr const char* kPartialInfoSuffix = ".st-partial.info";
@@ -115,6 +120,7 @@ struct Queue {
     std::string id;
     std::shared_ptr<RemoteFs> fs;
     size_t parallel = 2;
+    size_t filesAtOnce = 1;
     std::mutex qm;
     std::condition_variable qcv;
     std::deque<TransferPtr> waiting;
@@ -176,11 +182,21 @@ struct TransferEngine::Impl : std::enable_shared_from_this<TransferEngine::Impl>
             if (t->finished) return;
             mutate(t->progress);
             const auto now = std::chrono::steady_clock::now();
-            if (!force && now - t->lastEmit < kProgressInterval) return;
+            t->unsent = !force && now - t->lastEmit < kProgressInterval;
+            if (t->unsent) return;
             t->lastEmit = now;
             copy = t->progress;
         }
         emit(copy);
+    }
+
+    /** Sends a change that was held back, when nothing else may follow it for a while. */
+    void sendHeldBack(const TransferPtr& t) {
+        {
+            std::lock_guard lk(t->pm);
+            if (!t->unsent) return;
+        }
+        update(t, true, [](TransferProgress&) {});
     }
 
     void setState(const TransferPtr& t, const std::string& state) {
@@ -268,7 +284,7 @@ struct TransferEngine::Impl : std::enable_shared_from_this<TransferEngine::Impl>
     }
 
     void checkCancel(const TransferPtr& t) const {
-        if (t->cancel || stopping || (t->group && t->group->cancelled)) throw Cancelled();
+        if (t->cancel || stopping || t->stopFiles || (t->group && t->group->cancelled)) throw Cancelled();
     }
 
     /* ---------------------------------------------------------------- queues */
@@ -452,6 +468,7 @@ struct TransferEngine::Impl : std::enable_shared_from_this<TransferEngine::Impl>
                 if (pending->answer) break;
                 pl.unlock();
                 checkCancel(t);
+                sendHeldBack(t);  // the folder's other files go on meanwhile
                 pl.lock();
             }
             answer = *pending->answer;
@@ -492,6 +509,92 @@ struct TransferEngine::Impl : std::enable_shared_from_this<TransferEngine::Impl>
         }
         if (state == "error") applog::warn("sftp: transfer " + t->progress.name + " failed: " + error);
         finish(t, state, error);
+    }
+
+    /* ---- several files at once */
+
+    /** Runs job(0 .. count-1) on up to `threads` threads, this one included. The first error stops the others (their
+     *  files are dropped as when cancelled) and is thrown once all have ended. */
+    template <class F>
+    void inParallel(const TransferPtr& t, size_t threads, size_t count, F job) {
+        std::atomic<size_t> next{0};
+        std::mutex em;
+        std::exception_ptr error;
+        const auto work = [&] {
+            try {
+                for (size_t i; (i = next++) < count;) {
+                    checkCancel(t);
+                    job(i);
+                }
+            } catch (const Cancelled&) {
+            } catch (...) {
+                std::lock_guard lk(em);
+                if (!error) error = std::current_exception();
+                t->stopFiles = true;
+            }
+        };
+        std::vector<std::thread> helpers;
+        try {
+            while (helpers.size() + 1 < std::min(threads, count)) helpers.emplace_back(work);
+        } catch (const std::system_error&) {  // no more threads: fewer at once
+        }
+        work();
+        for (auto& h : helpers) h.join();
+        if (error) std::rethrow_exception(error);
+        checkCancel(t);
+    }
+
+    /**
+     * Copies the items of a transfer: one after another in their order, or, for a folder, its folders first (level by
+     * level) and then several files at once.
+     */
+    template <class Dir, class File>
+    void copyItems(Queue& q, const TransferPtr& t, const std::vector<Item>& items, int files, Dir makeDir, File copy) {
+        std::shared_ptr<RemoteFs> many;
+        if (q.filesAtOnce > 1 && files > 1) many = q.fs->parallel();
+        if (!many) {
+            for (const auto& item : items) {
+                checkCancel(t);
+                if (item.dir) makeDir(*q.fs, item);
+                else copy(*q.fs, item);
+            }
+            return;
+        }
+        std::vector<std::vector<const Item*>> levels;
+        std::vector<const Item*> small;
+        std::vector<const Item*> big;
+        {
+            std::lock_guard lk(t->claimMutex);
+            for (const auto& item : items) {
+                if (!item.dir) {
+                    (item.size >= kBigFile ? big : small).push_back(&item);
+                    t->claimed.insert(claimKey(t, item));
+                    continue;
+                }
+                const size_t level = item.rel.empty() ? 0 : 1 + static_cast<size_t>(std::count(item.rel.begin(), item.rel.end(), '/'));
+                if (levels.size() <= level) levels.resize(level + 1);
+                levels[level].push_back(&item);
+            }
+        }
+        for (const auto& level : levels) inParallel(t, q.filesAtOnce, level.size(), [&](size_t i) { makeDir(*many, *level[i]); });
+        // Job 0: the big files one after another; the others: a small file each.
+        const size_t lane = big.empty() ? 0 : 1;
+        inParallel(t, q.filesAtOnce, small.size() + lane, [&](size_t i) {
+            if (i >= lane) return copy(*many, *small[i - lane]);
+            for (const Item* item : big) {
+                checkCancel(t);
+                copy(*many, *item);
+            }
+        });
+    }
+
+    static std::string claimKey(const TransferPtr& t, const Item& item) {
+        return toLower(t->kind == TransferKind::Download ? u8(item.local) : item.remote);
+    }
+    /** Takes `name` unless another file of the folder has it. Always true when files go one after another. */
+    static bool claim(const TransferPtr& t, const std::string& name) {
+        std::lock_guard lk(t->claimMutex);
+        return t->claimed.empty() || t->claimed.insert(toLower(name)).second;
     }
 
     /* ---- download */
@@ -583,27 +686,25 @@ struct TransferEngine::Impl : std::enable_shared_from_this<TransferEngine::Impl>
         const int files = static_cast<int>(std::count_if(items.begin(), items.end(), [](const Item& i) { return !i.dir; }));
         if (files > 1) t->group->multiple = true;
         setTotals(t, total, files);
-        bool anySkipped = false;
-        for (const auto& item : items) {
-            checkCancel(t);
-            if (item.dir) {
-                std::error_code ec;
-                if (fs::exists(item.local, ec) && !fs::is_directory(item.local, ec)) {
-                    throw SftpError("Cannot create folder '" + u8(item.local) + "': a file with that name exists");
-                }
-                fs::create_directories(item.local, ec);
-                if (ec) throw SftpError("Cannot create folder '" + u8(item.local) + "': " + ec.message());
-                continue;
+        std::atomic<bool> anySkipped{false};
+        const auto makeDir = [](RemoteFs&, const Item& item) {
+            std::error_code ec;
+            if (fs::exists(item.local, ec) && !fs::is_directory(item.local, ec)) {
+                throw SftpError("Cannot create folder '" + u8(item.local) + "': a file with that name exists");
             }
+            fs::create_directories(item.local, ec);
+            if (ec) throw SftpError("Cannot create folder '" + u8(item.local) + "': " + ec.message());
+        };
+        copyItems(q, t, items, files, makeDir, [&](RemoteFs& from, const Item& item) {
             setCurrent(t, item.rel);
-            if (downloadFile(q, t, item)) {
+            if (downloadFile(from, t, item)) {
                 fileDone(t);
-                if (t->options.move) rfs.unlink(item.remote);
+                if (t->options.move) from.unlink(item.remote);
             } else {
                 anySkipped = true;
                 fileSkipped(t, item.size);
             }
-        }
+        });
         if (t->options.move && st->type == "dir" && !anySkipped) {
             for (auto it = items.rbegin(); it != items.rend(); ++it) {
                 if (!it->dir) continue;
@@ -616,19 +717,18 @@ struct TransferEngine::Impl : std::enable_shared_from_this<TransferEngine::Impl>
         }
     }
 
-    static fs::path uniqueLocal(const fs::path& target) {
+    static fs::path uniqueLocal(const TransferPtr& t, const fs::path& target) {
         const std::string name = u8(target.filename());
         for (int n = 1; n < 10000; ++n) {
             fs::path candidate = target.parent_path() / sys::toPath(numberedName(name, n));
             std::error_code ec;
-            if (!fs::exists(candidate, ec)) return candidate;
+            if (!fs::exists(candidate, ec) && claim(t, u8(candidate))) return candidate;
         }
         throw SftpError("Cannot find a free name for '" + u8(target) + "'");
     }
 
     /** false = skipped (conflict policy). */
-    bool downloadFile(Queue& q, const TransferPtr& t, const Item& item) {
-        RemoteFs& rfs = *q.fs;
+    bool downloadFile(RemoteFs& rfs, const TransferPtr& t, const Item& item) {
         const RemoteCapabilities caps = rfs.capabilities();
         fs::path target = item.local;
         bool resumeTarget = false;
@@ -651,7 +751,12 @@ struct TransferEngine::Impl : std::enable_shared_from_this<TransferEngine::Impl>
                 resumeTarget = true;
                 break;
             }
-            target = newName.empty() ? uniqueLocal(target) : target.parent_path() / sftputil::sanitizeLocalName(newName);
+            if (!newName.empty()) {
+                const fs::path wanted = target.parent_path() / sftputil::sanitizeLocalName(newName);
+                target = claim(t, u8(wanted)) ? wanted : uniqueLocal(t, wanted);
+            } else {
+                target = uniqueLocal(t, target);
+            }
         }
 
         std::error_code ec;
@@ -744,7 +849,6 @@ struct TransferEngine::Impl : std::enable_shared_from_this<TransferEngine::Impl>
     /* ---- upload */
 
     void runUpload(Queue& q, const TransferPtr& t) {
-        RemoteFs& rfs = *q.fs;
         uint64_t size = 0;
         int64_t mtime = 0;
         bool isDir = false;
@@ -770,15 +874,11 @@ struct TransferEngine::Impl : std::enable_shared_from_this<TransferEngine::Impl>
         const int files = static_cast<int>(std::count_if(items.begin(), items.end(), [](const Item& i) { return !i.dir; }));
         if (files > 1) t->group->multiple = true;
         setTotals(t, total, files);
-        bool anySkipped = false;
-        for (const auto& item : items) {
-            checkCancel(t);
-            if (item.dir) {
-                ensureRemoteDir(rfs, item.remote);
-                continue;
-            }
+        std::atomic<bool> anySkipped{false};
+        const auto makeDir = [](RemoteFs& to, const Item& item) { ensureRemoteDir(to, item.remote); };
+        copyItems(q, t, items, files, makeDir, [&](RemoteFs& to, const Item& item) {
             setCurrent(t, item.rel);
-            if (uploadFile(q, t, item)) {
+            if (uploadFile(to, t, item)) {
                 fileDone(t);
                 std::string deleteError;
                 if (t->options.move && !sys::removeFile(item.local, deleteError)) {
@@ -788,7 +888,7 @@ struct TransferEngine::Impl : std::enable_shared_from_this<TransferEngine::Impl>
                 anySkipped = true;
                 fileSkipped(t, item.size);
             }
-        }
+        });
         if (t->options.move && isDir && !anySkipped) {
             for (auto it = items.rbegin(); it != items.rend(); ++it) {
                 std::error_code ec;
@@ -865,19 +965,18 @@ struct TransferEngine::Impl : std::enable_shared_from_this<TransferEngine::Impl>
         }
     }
 
-    static std::string uniqueRemote(RemoteFs& rfs, const std::string& target) {
+    static std::string uniqueRemote(RemoteFs& rfs, const TransferPtr& t, const std::string& target) {
         const std::string dir = sftputil::remoteParent(target);
         const std::string name = sftputil::remoteBaseName(target);
         for (int n = 1; n < 10000; ++n) {
             const std::string candidate = sftputil::joinRemote(dir, numberedName(name, n));
-            if (!rfs.stat(candidate, false)) return candidate;
+            if (!rfs.stat(candidate, false) && claim(t, candidate)) return candidate;
         }
         throw SftpError("Cannot find a free name for " + quotePath(target));
     }
 
     /** false = skipped (conflict policy). */
-    bool uploadFile(Queue& q, const TransferPtr& t, const Item& item) {
-        RemoteFs& rfs = *q.fs;
+    bool uploadFile(RemoteFs& rfs, const TransferPtr& t, const Item& item) {
         const RemoteCapabilities caps = rfs.capabilities();
         std::string target = item.remote;
         uint64_t offset = 0;
@@ -903,8 +1002,12 @@ struct TransferEngine::Impl : std::enable_shared_from_this<TransferEngine::Impl>
                 offset = tsize;
                 break;
             }
-            target = newName.empty() ? uniqueRemote(rfs, target)
-                                     : sftputil::joinRemote(sftputil::remoteParent(target), newName);
+            if (!newName.empty()) {
+                const std::string wanted = sftputil::joinRemote(sftputil::remoteParent(target), newName);
+                target = claim(t, wanted) ? wanted : uniqueRemote(rfs, t, wanted);
+            } else {
+                target = uniqueRemote(rfs, t, target);
+            }
             t->expectedRemoteMtime = 0;
         }
 
@@ -986,11 +1089,12 @@ TransferEngine::TransferEngine(EngineHooks hooks) : impl_(std::make_shared<Impl>
 
 TransferEngine::~TransferEngine() { stop(); }
 
-void TransferEngine::addQueue(const std::string& sessionId, std::shared_ptr<RemoteFs> rfs, int parallel) {
+void TransferEngine::addQueue(const std::string& sessionId, std::shared_ptr<RemoteFs> rfs, int parallel, int filesAtOnce) {
     auto q = std::make_shared<Queue>();
     q->id = sessionId;
     q->fs = std::move(rfs);
     q->parallel = static_cast<size_t>(std::clamp(parallel, 1, 6));
+    q->filesAtOnce = static_cast<size_t>(std::clamp(filesAtOnce, 1, 8));
     std::lock_guard lk(impl_->m);
     impl_->queues[sessionId] = q;
 }

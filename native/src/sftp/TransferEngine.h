@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 
 namespace st::sftpimpl {
@@ -55,12 +56,19 @@ struct Transfer {
     /** Edit uploads: the server copy should still have this mtime (Unix s); otherwise ask with reason "changed". */
     int64_t expectedRemoteMtime = 0;
     std::atomic<bool> cancel{false};
+    /** A folder: one file failed, the others under way stop. */
+    std::atomic<bool> stopFiles{false};
+    /** A folder with several files at once: the names taken in it (lower case), so that "rename" picks no name that
+     *  another file is about to get. Guarded by claimMutex; empty otherwise. */
+    std::mutex claimMutex;
+    std::set<std::string> claimed;
     /** Called once when finished (on a worker thread). ok == state "done". */
     std::function<void(bool ok, const std::string& error)> onFinished;
 
     std::mutex pm;
     TransferProgress progress;
     std::chrono::steady_clock::time_point lastEmit{};
+    bool unsent = false;  // the last change was held back (throttled)
     bool finished = false;
 };
 using TransferPtr = std::shared_ptr<Transfer>;
@@ -77,8 +85,9 @@ public:
     TransferEngine(const TransferEngine&) = delete;
     TransferEngine& operator=(const TransferEngine&) = delete;
 
-    /** Adds the queue of a remote session (parallel workers, clamped to 1..6). */
-    void addQueue(const std::string& sessionId, std::shared_ptr<RemoteFs> fs, int parallel);
+    /** Adds the queue of a remote session: `parallel` transfers at a time (1..6), each folder with up to `filesAtOnce`
+     *  files under way (1..8; one after another where the server cannot do more, see RemoteFs::parallel). */
+    void addQueue(const std::string& sessionId, std::shared_ptr<RemoteFs> fs, int parallel, int filesAtOnce = 1);
     /** Cancels everything of the queue and joins its workers (blocking; background threads only). */
     void removeQueue(const std::string& sessionId);
 

@@ -303,6 +303,9 @@ void SftpServer::process(std::string_view packet, std::string& out) {
     const auto addHandle = [&](std::unique_ptr<Handle> h) {
         const std::string key = std::to_string(nextHandle_++);
         handles_.emplace(key, std::move(h));
+        size_t files = 0;
+        for (const auto& [k, open] : handles_) files += open->isDir ? 0 : 1;
+        peakFiles_ = std::max(peakFiles_, files);
         Writer w(FXP_HANDLE);
         w.u32(id).str(key);
         w.appendTo(out);
@@ -368,7 +371,7 @@ void SftpServer::process(std::string_view packet, std::string& out) {
             if (!r.str(h) || !r.u64(offset) || !r.u32(len)) return bad();
             Handle* fh = findHandle(h, false);
             if (!fh) return sendStatus(out, id, FX_FAILURE, "Invalid handle");
-            len = std::min(len, kMaxRead);
+            len = std::min(len, maxRead_ ? maxRead_ : kMaxRead);
             std::string buf(len, '\0');
             uint32_t got = 0;
             if (auto err = fh->file.read(offset, buf.data(), len, got)) return fail(err);
