@@ -485,6 +485,11 @@ export function realUi(getPage) {
     async settle({ ms = 20000, acceptUnknown = true } = {}) {
       const t0 = Date.now();
       let hostKeys = 0;
+      // A card or the banner can show before the terminal has drawn the last lines: give it a moment, then read.
+      const textNow = async () => {
+        await sleep(300);
+        return ui.terminalText();
+      };
       while (Date.now() - t0 < ms) {
         const dialogs = await ui.dialogs();
         const unknown = dialogs.find((d) => d.title === 'Unknown host key' || d.title === 'Certificate not trusted');
@@ -496,11 +501,11 @@ export function realUi(getPage) {
         }
         if (dialogs.length) return { state: 'dialog', dialog: dialogs[0], hostKeys };
         const prompt = await ui.prompt();
-        if (prompt) return { state: 'prompt', prompt, hostKeys, text: await ui.terminalText() };
+        if (prompt) return { state: 'prompt', prompt, hostKeys, text: await textNow() };
         const text = await ui.terminalText();
         if (text.includes(WELCOME)) return { state: 'shell', text, hostKeys };
         const banner = await ui.banner();
-        if (banner) return { state: 'ended', banner, text, hostKeys };
+        if (banner) return { state: 'ended', banner, text: await textNow(), hostKeys };  // `text` is from before the end
         await sleep(200);
       }
       return { state: 'timeout', text: await ui.terminalText(), hostKeys };
