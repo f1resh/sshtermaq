@@ -292,11 +292,15 @@ export function backend(ui, getBridge) {
       }
       throw new Error(`transfer ${id} did not finish`);
     },
-    /** Starts a transfer (fn resolves to its ids, as sftp:upload / sftp:download do) and waits for its end. */
+    /**
+     * Starts transfers (fn resolves to their ids, one per path, as sftp:upload / sftp:download do) and waits until all
+     * of them ended. Resolves to the last progress event of the first that did not finish, else of the last one.
+     */
     async transfer(fn, ms) {
       const since = await ui.eventsCount();
-      const [id] = await fn();
-      return b.follow(id, since, undefined, ms);
+      const ended = [];
+      for (const id of await fn()) ended.push(await b.follow(id, since, undefined, ms));
+      return ended.find((p) => p.state !== 'done') ?? ended[ended.length - 1];
     }
   };
   return b;
