@@ -153,6 +153,8 @@ export default async function updateCheck(firstPage, { dataDir, bridge, out, res
   await sleep(300);
   if (!(await clickMenuItem('Remind me tomorrow'))) await fail('U-04: the chip menu has "Remind me tomorrow"');
   await waitFor('U-04: "Remind me tomorrow" hides the chip and the dot', nothingShown, 3000);
+  // The chip goes before the choice is on disk, and a restart here kills the app: wait until it is saved.
+  await waitFor('U-04: the choice is saved', async () => !!(await bridge('app:getState', 'updateCheck'))?.remindAfter);
   await again('remind me tomorrow');
   await stays('U-04: after a restart the chip and the dot stay hidden', nothingShown);
   await openAbout();
