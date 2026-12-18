@@ -1,8 +1,8 @@
 /**
- * The active terminal takes the keyboard when the app comes to the front (Alt+Tab, the taskbar, a click) and when a
- * menu closes and leaves the keyboard nowhere, so typing works without a click on the terminal first. It stays where
- * it is while a dialog, the command palette or a menu is open and while a text field has it (the search, a file name
- * being typed, the find bar, a password prompt).
+ * The active terminal takes the keyboard when the app comes to the front (Alt+Tab, the taskbar, a click), when a
+ * menu closes and leaves the keyboard nowhere, and when the command palette closes (CommandPalette.tsx), so typing
+ * works without a click on the terminal first. It stays where it is while a dialog, the command palette or a menu is
+ * open and while a text field has it (the search, a file name being typed, the find bar, a password prompt).
  */
 import { focusTabPane } from '@/commands/actions';
 import { onContextMenuClosed } from '@/components/ui/ContextMenu';

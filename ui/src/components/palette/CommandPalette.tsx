@@ -14,6 +14,7 @@ import { useSessions, useSnippets } from '@/store/data';
 import { canRunAsAdmin, useAdminTerminals } from '@/store/adminTerminals';
 import { useShells } from '@/store/shells';
 import { useUi } from '@/store/ui';
+import { focusTerminalIfFree } from '@/terminal/terminalFocus';
 import { sessionLabel } from '@shared/defaults';
 import type { CommandId } from '@shared/types';
 import './palette.css';
@@ -74,6 +75,9 @@ function Highlight({ text, match }: { text: string; match: number[] }) {
 export function CommandPalette() {
   const open = useUi((s) => s.paletteOpen);
   const mode = useUi((s) => s.paletteMode);
+  // However it closes, the terminal gets the keyboard. This comes before the chosen command runs, so a dialog or a
+  // text field which that opens takes the keyboard from the terminal, and gives it back.
+  useEffect(() => (open ? focusTerminalIfFree : undefined), [open]);
   if (!open) return null;
   return <PaletteInner initialMode={mode} />;
 }
@@ -198,7 +202,14 @@ function PaletteInner({ initialMode }: { initialMode: 'all' | 'sessions' | 'comm
   };
 
   return createPortal(
-    <div className="palette-overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div
+      className="palette-overlay"
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();   // the click itself would take the keyboard from the terminal again
+        close();
+      }}
+    >
       <div className="palette" role="dialog" aria-label="Command palette">
         <input
           ref={inputRef}

@@ -126,7 +126,6 @@ test.describe('a crash of the graphics process', () => {
       await expect(palette.getByRole('option', { name: /Reset terminal/ })).toBeVisible();
       await app.keyboard.press('Enter');
       await expect(palette).toBeHidden();
-      await screens(app).click();   // the palette doesn't give the keyboard back to the terminal
       await expect(app.locator('.xterm-helper-textarea:focus')).toHaveCount(1);
       await app.keyboard.press('Enter');   // the reset cleared the screen: a new prompt
     };

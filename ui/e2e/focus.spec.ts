@@ -1,13 +1,15 @@
 /**
- * Where the keyboard goes when the app comes to the front: the active terminal, unless something else is being used.
+ * Where the keyboard goes when the app comes to the front, and when a menu or the command palette closes: the active
+ * terminal, unless something else is being used.
  * The page gets the browser's own event here; scripts/checks/focus.mjs checks it with real windows.
  */
 import { expect, test } from './fixtures';
-import { editSession, sessionItem, tabMenu, terminalText, useDomRenderer } from './helpers';
-import type { Page } from '@playwright/test';
+import { editSession, openPalette, sessionItem, tabMenu, terminalText, useDomRenderer } from './helpers';
+import type { Locator, Page } from '@playwright/test';
 
 const comeBack = (page: Page) => page.evaluate(() => void window.dispatchEvent(new FocusEvent('focus')));
 const inTerminal = (page: Page) => page.evaluate(() => !!document.activeElement?.closest('.xterm'));
+const inside = (box: Locator) => box.evaluate((el) => el.contains(document.activeElement));
 
 test.describe('keyboard focus', () => {
   test.beforeEach(async ({ app }) => {
@@ -63,5 +65,55 @@ test.describe('keyboard focus', () => {
     await expect(app.getByRole('menu')).toHaveCount(0);
     await app.keyboard.press('F2');
     await expect(app.getByRole('dialog', { name: 'Rename session' })).toBeVisible();
+  });
+
+  test('the command palette closed without a command (Esc, a click beside it) gives it back to the terminal', async ({ app, os }) => {
+    for (const close of [() => app.keyboard.press('Escape'), () => app.locator('.palette-overlay').click({ position: { x: 20, y: 400 } })]) {
+      const palette = await openPalette(app, os);
+      expect(await inTerminal(app)).toBe(false);
+      await close();
+      await expect(palette).toBeHidden();
+      await expect.poll(() => inTerminal(app)).toBe(true);
+    }
+    await app.waitForTimeout(200);
+    expect(await inTerminal(app)).toBe(true);   // and nothing takes it away afterwards
+    await app.keyboard.type('pwd');
+    await expect(terminalText(app)).toContainText('$ pwd');
+  });
+
+  test('so does a command of the palette, run with Enter or the mouse', async ({ app, os }) => {
+    for (const run of [() => app.keyboard.press('Enter'), (o: Locator) => o.click()]) {
+      const palette = await openPalette(app, os);
+      await app.keyboard.type('reset terminal');
+      const option = palette.getByRole('option', { name: /Reset terminal/ });
+      await expect(option).toBeVisible();
+      await run(option);
+      await expect(palette).toBeHidden();
+      await expect.poll(() => inTerminal(app)).toBe(true);
+    }
+    await app.keyboard.type('pwd');
+    await expect(terminalText(app)).toContainText('pwd');
+  });
+
+  test('what a command of the palette opens keeps it: a dialog, the find bar', async ({ app, os }) => {
+    let palette = await openPalette(app, os);
+    await app.keyboard.type('settings');
+    await palette.getByRole('option', { name: /App: Settings/ }).click();
+    const dialog = app.getByRole('dialog', { name: 'Settings' });
+    await expect(dialog).toBeVisible();
+    await expect.poll(() => inside(dialog)).toBe(true);
+    await app.waitForTimeout(200);
+    expect(await inside(dialog)).toBe(true);
+    await app.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => inTerminal(app)).toBe(true);   // the dialog gives it back
+
+    palette = await openPalette(app, os);
+    await app.keyboard.type('find');
+    await palette.getByRole('option', { name: /Terminal: Find…/ }).click();
+    const find = app.getByPlaceholder('Find', { exact: true });
+    await expect(find).toBeFocused();
+    await app.waitForTimeout(200);
+    await expect(find).toBeFocused();
   });
 });
