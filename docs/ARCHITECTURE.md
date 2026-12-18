@@ -53,6 +53,11 @@ WebView2 gives canvases the installed fonts, so on Windows the check always pass
 a full screen redrawn at 60 Hz): the same 60 fps, about 30% CPU with WebGL and 45% with DOM; output speed is the same
 (xterm.js parsing is the limit, not drawing).
 
+When the graphics process crashes, the connections go on and WebGL usually comes back by itself. Terminals with the
+same font and colours share one atlas of drawn characters, though, and xterm.js keeps that atlas, now empty, when more
+than one terminal uses it: all of them, and new ones, would show no text. So `termSession.ts` (`renewWebgl`) gives every
+terminal a new renderer, and with it a new atlas, once the contexts are back; "Reset terminal" does the same by hand.
+
 Version: set only in `CMakeLists.txt` (`project(SSHTermaq VERSION x.y.z)`). On every build `cmake/BuildInfo.cmake`
 writes `build/<preset>/generated/st_build_info.h` (version, build number = commit count, short commit hash with
 `-dirty`), used by `native/res/windows/app.rc` (file version `x.y.z.<build>`) and `app/BuildInfo.h`, which adds the link time
