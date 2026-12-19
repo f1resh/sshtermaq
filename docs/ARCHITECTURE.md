@@ -149,7 +149,8 @@ for, a restored tab waits for Enter, and the terminal is marked in the tab, the 
 itself runs as administrator no helper is needed and every local terminal is marked (`app:info`'s `adminTerminals`).
 
 **Keyboard focus.** `ui/src/terminal/terminalFocus.ts`: the active terminal takes the keyboard when the window comes to
-the front and when a menu closes and leaves it nowhere; not from a dialog, a menu or a text field.
+the front, when a menu closes and leaves it nowhere, and when the command palette closes (before the chosen command
+runs, so what that opens can take it); not from a dialog, a menu or a text field.
 
 **Mica / Acrylic (Windows 11 22H2+).** `HostWindowWin::applyBackdrop` sets the DWM backdrop and extends the frame over
 the whole window; the web view's background is transparent, so the backdrop shows where the page is translucent

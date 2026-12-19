@@ -1020,7 +1020,7 @@ shell; a failed question is a reason, not an error; the "Terminal folder" button
 
 Source: [ui/src/components/snippets/snippetModel.test.ts](../ui/src/components/snippets/snippetModel.test.ts).
 
-### UI browser tests (206 tests, each run as `windows` and `macos`; those marked for one system skip in the other's layout)
+### UI browser tests (209 tests, each run as `windows` and `macos`; those marked for one system skip in the other's layout)
 
 Source: [ui/e2e](../ui/e2e).
 
@@ -1212,6 +1212,9 @@ Source: [ui/e2e](../ui/e2e).
 | `focus.spec.ts` | the keyboard stays in a text field and in a dialog |
 | `focus.spec.ts` | a file manager tab keeps it |
 | `focus.spec.ts` | a tab's menu gives it back to the terminal, the sidebar's menu to the sidebar |
+| `focus.spec.ts` | the command palette closed with Esc or a click beside it gives it back to the terminal |
+| `focus.spec.ts` | so does a command of the palette, run with Enter or the mouse |
+| `focus.spec.ts` | a dialog (Settings) and the find bar opened from the palette keep it |
 | `admin-terminal.spec.ts` | Windows: from the new tab menu (no WSL); the tab, the status bar and the pane are marked, a normal terminal beside it is not |
 | `admin-terminal.spec.ts` | Windows: marks in the pane headers of a split |
 | `admin-terminal.spec.ts` | Windows: from the command palette; the prompt declined, then Restart |
