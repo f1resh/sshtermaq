@@ -1,5 +1,5 @@
 import { isMac } from './platform';
-import type { AppSettings, CommandId, LocalShellInfo, PortForward, Protocol, SessionConfig } from './types';
+import type { AppSettings, CommandId, LocalShellInfo, PortForward, Protocol, SessionConfig, Snippet } from './types';
 
 export const APP_NAME = 'SSHTermaq';
 
@@ -89,6 +89,7 @@ export function createDefaultSession(overrides: Partial<SessionConfig> = {}): Se
       localPortsAcceptAll: false,
       remotePortsAcceptAll: false,
       sftpStartPath: '',
+      sftpFollowShell: true,
       fileProtocol: 'auto',
       localStartPath: ''
     },
@@ -108,7 +109,8 @@ export function createDefaultSession(overrides: Partial<SessionConfig> = {}): Se
     },
     local: {
       command: '',
-      startDir: ''
+      startDir: '',
+      elevated: false
     },
     s3: {
       preset: 'aws',
@@ -172,6 +174,56 @@ export function createPortForward(overrides: Partial<PortForward> = {}): PortFor
   };
 }
 
+/** A snippet's pause between lines: range and default (ms), as the host clamps it (native/src/store/Snippets.h). */
+export const SNIPPET_PAUSE_MIN_MS = 50;
+export const SNIPPET_PAUSE_MAX_MS = 10000;
+export const SNIPPET_PAUSE_DEFAULT_MS = 500;
+
+export function createSnippet(overrides: Partial<Snippet> = {}): Snippet {
+  return {
+    id: '',
+    name: '',
+    text: '',
+    folder: '',
+    enter: true,
+    confirm: false,
+    pauseEnabled: false,
+    pauseMs: SNIPPET_PAUSE_DEFAULT_MS,
+    note: '',
+    sessionIds: [],
+    sessionFolders: [],
+    createdAt: 0,
+    updatedAt: 0,
+    ...overrides
+  };
+}
+
+/** A stored snippet with every field (as the host's Snippets::normalize, for the mock and older data). */
+export function normalizeSnippet(raw: unknown): Snippet {
+  const r = (isPlainObject(raw) ? raw : {}) as Partial<Record<keyof Snippet, unknown>>;
+  const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  const strings = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && !!x))] : []);
+  const pause = typeof r.pauseMs === 'number' && Number.isFinite(r.pauseMs) ? r.pauseMs : SNIPPET_PAUSE_DEFAULT_MS;
+  const text = str(r.text);
+  // A nameless snippet is named after its first line, cut to 40 characters (as the native store does).
+  const line = text.split('\n').map((l) => l.trim()).find(Boolean);
+  return {
+    id: str(r.id) || newId(),
+    name: str(r.name).trim() || (line && line.length > 40 ? line.slice(0, 40) + '…' : line) || 'Snippet',
+    text,
+    folder: normalizeFolder(str(r.folder)),
+    enter: typeof r.enter === 'boolean' ? r.enter : true,
+    confirm: r.confirm === true,
+    pauseEnabled: r.pauseEnabled === true,
+    pauseMs: Math.round(Math.min(SNIPPET_PAUSE_MAX_MS, Math.max(SNIPPET_PAUSE_MIN_MS, pause))),
+    note: str(r.note),
+    sessionIds: strings(r.sessionIds),
+    sessionFolders: [...new Set(strings(r.sessionFolders).map(normalizeFolder).filter(Boolean))],
+    createdAt: typeof r.createdAt === 'number' ? r.createdAt : 0,
+    updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : 0
+  };
+}
+
 /** Windows: Ctrl+Shift for the app, so plain Ctrl+<letter> stays the terminal's. */
 export const PC_KEYBINDINGS: Record<CommandId, string> = {
   'app.commandPalette': 'Ctrl+Shift+P',
@@ -183,6 +235,8 @@ export const PC_KEYBINDINGS: Record<CommandId, string> = {
   'app.fullscreen': 'F11',
   'app.keygen': '',
   'app.lockCredentials': '',
+  'app.toggleSnippets': 'Alt+Shift+S',
+  'app.newSnippet': '',
   'tab.new': 'Ctrl+Shift+T',
   'tab.newLocal': 'Ctrl+Shift+`',
   'tab.close': 'Ctrl+Shift+W',
@@ -234,6 +288,9 @@ export const MAC_KEYBINDINGS: Record<CommandId, string> = {
   'app.fullscreen': 'Ctrl+Meta+F',
   'app.keygen': '',
   'app.lockCredentials': '',
+  // ⌥⇧S types a character on most Mac keyboard layouts.
+  'app.toggleSnippets': 'Alt+Meta+S',
+  'app.newSnippet': '',
   'tab.new': 'Meta+T',
   'tab.newLocal': 'Shift+Meta+T',
   'tab.close': 'Meta+W',
@@ -336,7 +393,8 @@ export function createDefaultSettings(): AppSettings {
       preserveTimestamps: true,
       // Finder's .DS_Store / ._ files exist only on macOS; elsewhere a ._ file is a real file.
       skipMacFiles: isMac,
-      parallelTransfers: 2
+      parallelTransfers: 2,
+      filesAtOnce: 4
     }
   };
 }
@@ -419,7 +477,7 @@ export function localProgramName(command: string): string {
  * A new local terminal session for `shell` (from shells:list), based on `template` (settings.defaultSession): no
  * name (it is labelled after the program), and the tab closes when the shell exits cleanly, as terminal apps do.
  */
-export function createLocalSession(shell: LocalShellInfo | null, template?: SessionConfig): SessionConfig {
+export function createLocalSession(shell: LocalShellInfo | null, template?: SessionConfig, elevated = false): SessionConfig {
   const s = normalizeSession({}, template);
   s.id = newId();
   s.name = '';
@@ -428,7 +486,7 @@ export function createLocalSession(shell: LocalShellInfo | null, template?: Sess
   s.port = 0;
   s.username = '';
   s.openAs = 'terminal';
-  s.local = { command: shell?.command ?? '', startDir: '' };
+  s.local = { command: shell?.command ?? '', startDir: '', elevated };
   s.connection.environment = shell ? shell.environment.map((v) => ({ ...v })) : [];
   s.translation.charset = 'UTF-8';
   s.terminal.closeOnExit = 'clean';

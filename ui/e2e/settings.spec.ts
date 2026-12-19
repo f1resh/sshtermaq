@@ -28,6 +28,35 @@ function saved(page: Page): Promise<Record<string, Record<string, unknown>>> {
 }
 
 test.describe('settings', () => {
+  test('the interface scale is applied when the mouse lets go, not during the drag; with the keys after a pause', async ({ app }) => {
+    const dialog = await openSettings(app);
+    await section(dialog, 'Appearance');
+    const scaleRow = row(dialog, 'Interface scale');
+    const slider = scaleRow.getByRole('slider');
+    const stored = async () => (await saved(app)).appearance.uiScale;
+    await expect(slider).toHaveValue('1');
+
+    await slider.scrollIntoViewIfNeeded();
+    const box = (await slider.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await app.mouse.move(box.x + box.width * 0.3, y);
+    await app.mouse.down();
+    await app.mouse.move(box.x + box.width * 0.8, y, { steps: 5 });
+    await expect(scaleRow).not.toContainText('100%');  // the number follows the drag
+    await app.waitForTimeout(1000);  // held still for longer than any delay: the interface must not move yet
+    expect(await stored()).toBe(1);
+    await app.mouse.up();
+    const dragged = Number(await slider.inputValue());
+    expect(dragged).toBeGreaterThan(1.2);
+    await expect.poll(stored).toBe(dragged);
+
+    // Several key presses are one change.
+    await slider.press('ArrowLeft');
+    await slider.press('ArrowLeft');
+    expect(await stored()).toBe(dragged);
+    await expect.poll(stored).toBeCloseTo(dragged - 0.1, 5);
+  });
+
   test('every section opens', async ({ app }) => {
     const dialog = await openSettings(app);
     for (const name of ['Appearance', 'Terminal', 'Behavior', 'File manager', 'Keybindings', 'Color schemes', 'Known hosts', 'Default session', 'Data & backup', 'About'])
@@ -70,11 +99,30 @@ test.describe('settings', () => {
 
   test('rows only one system has', async ({ app, os }) => {
     const dialog = await openSettings(app);
-    // The Mica / Acrylic backdrop is off on both since 1.1.0 (BACKDROPS_ENABLED); when it is back, Windows only.
-    await expect(dialog.getByText('Background material', { exact: true })).toHaveCount(0);
+    // Windows: the Mica / Acrylic backdrop.
+    await expect(dialog.getByText('Background material', { exact: true })).toHaveCount(os === 'darwin' ? 0 : 1);
     // macOS: Option as Meta.
     await section(dialog, 'Terminal');
     await expect(dialog.getByText('Use Option as Meta key', { exact: true })).toHaveCount(os === 'darwin' ? 1 : 0);
+  });
+
+  test('the background material is saved; without Windows 11 22H2 only Solid can be chosen', async ({ app, os }) => {
+    test.skip(os === 'darwin', 'Windows only');
+    const material = (dialog: Locator) => dialog.getByRole('radiogroup', { name: 'Background material' });
+    let dialog = await openSettings(app);
+    await expect(material(dialog).getByRole('radio', { name: 'Solid' })).toBeChecked();
+    await material(dialog).getByRole('radio', { name: 'Mica' }).click();
+    await expect.poll(async () => (await saved(app)).appearance.backgroundMaterial).toBe('mica');
+
+    // An older Windows: a saved choice is kept, but the window is solid and the row says why.
+    await app.addInitScript(() => {
+      (globalThis as { __mockNoBackdrops?: boolean }).__mockNoBackdrops = true;
+    });
+    await app.reload();
+    dialog = await openSettings(app);
+    await expect(dialog.getByText('Mica and Acrylic need Windows 11 22H2 or later.')).toBeVisible();
+    await expect(material(dialog).getByRole('radio', { name: 'Mica' })).toBeDisabled();
+    await expect(material(dialog).getByRole('radio', { name: 'Solid' })).toBeChecked();
   });
 
   test('a new key binding works at once; "Reset to default" brings the old one back', async ({ app, os }) => {

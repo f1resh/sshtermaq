@@ -139,6 +139,8 @@ void setFlags(int fd, int fdFlags, int statusFlags) {
 
 bool supported(std::string&) { return true; }
 
+Elevation elevation() { return Elevation::Unavailable; }
+
 struct Pty::Impl {
     int master = -1;
     int wake[2] = {-1, -1};  // finishOutput() writes to wake[1]

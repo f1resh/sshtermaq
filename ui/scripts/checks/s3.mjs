@@ -4,7 +4,7 @@
  *
  *   node scripts/app.mjs --steps scripts/checks/s3.mjs --out ../artifacts/check.png
  *
- * The 1.2.0 manual cases it covers (docs/notes/v1.2.0-manual-tests.xlsx):
+ * The 1.2.0 manual cases it covers (docs/notes/release/v1.2.0/v1.2.0-manual-tests.xlsx):
  * - through the real backend (bridge): a 100 MB upload in parts and its download, compared byte for byte; a folder
  *   uploaded, renamed and deleted; a presigned link fetched without the app; a sign-in with a login from Credentials;
  *   a public bucket read anonymously; a cancelled multipart upload that leaves no upload and no object behind; no

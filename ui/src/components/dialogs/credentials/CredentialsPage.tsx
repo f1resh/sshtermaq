@@ -93,7 +93,7 @@ export function CredentialsPage() {
         <div className="dlg-table__head vault-row">
           <span>Name</span>
           <span>Type</span>
-          <span>Fingerprint</span>
+          <span className="vault-fp">Fingerprint</span>
           <span>Where</span>
           <span>Used by</span>
           <span />
@@ -107,7 +107,7 @@ export function CredentialsPage() {
                 <span className="vault-name" title={k.comment || k.name}>
                   <KeyRound size={13} className="muted" /> <span className="vault-name__text">{k.name}</span>
                 </span>
-                <span className="muted">{shortKeyType(k.keyType)}</span>
+                <span className="muted vault-sub">{shortKeyType(k.keyType)}</span>
                 <span className="mono-text vault-fp" title={k.fingerprint}>
                   {k.fingerprint.replace('SHA256:', '') || '—'}
                 </span>
@@ -120,7 +120,7 @@ export function CredentialsPage() {
                     </Badge>
                   )}
                 </span>
-                <span className="muted">{usedBy(users, viaLogins)}</span>
+                <span className="muted vault-used">{usedBy(users, viaLogins)}</span>
                 <span className="vault-actions">
                   <IconButton size="sm" label="Copy public key" onClick={() => copyPublic(k)}>
                     <Copy size={13} />
@@ -173,11 +173,11 @@ export function CredentialsPage() {
               <span className="vault-name" title={l.name}>
                 <UserRound size={13} className="muted" /> <span className="vault-name__text">{l.name}</span>
               </span>
-              <span className="mono-text vault-user" title={l.username}>
+              <span className="mono-text vault-sub vault-user" title={l.username}>
                 {l.username}
               </span>
-              <span className="muted">{loginSummary(l, keys)}</span>
-              <span className="muted">{usedBy(sessionsUsingLogin(l.id, sessions).length, 0)}</span>
+              <span className="muted vault-signs">{loginSummary(l, keys)}</span>
+              <span className="muted vault-used">{usedBy(sessionsUsingLogin(l.id, sessions).length, 0)}</span>
               <span className="vault-actions">
                 <IconButton size="sm" label="Edit" onClick={() => setLoginEdit({ login: l })}>
                   <Pencil size={13} />

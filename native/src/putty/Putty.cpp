@@ -801,7 +801,7 @@ RegValues sessionToPutty(const SessionConfig& s) {
     };
     static const char* protos[] = {"ssh", "telnet", "rlogin", "raw", "serial"};
     const auto proto = static_cast<size_t>(s.protocol);
-    setS("Protocol", proto < std::size(protos) ? protos[proto] : "raw");  // local terminals: PuTTY has none
+    setS("Protocol", proto < std::size(protos) ? protos[proto] : "raw");  // local terminals and S3: the export leaves them out
     setS("HostName", s.host);
     setI("PortNumber", s.port);
     setS("UserName", s.username);

@@ -6,7 +6,7 @@
  * The host CHANGED_KEY_HOST presents a changed host key.
  * The host OLD_RSA_HOST speaks only the old SHA-1 RSA (`ssh-rsa`): it connects only with "Allow old SHA-1 RSA" on.
  */
-import type { ConnOpenRequest, EventLogEntry, PromptInput, PromptRequest, PromptResponse, SpecialCommandDef } from '@shared/types';
+import type { ConnOpenRequest, EventLogEntry, PromptInput, PromptRequest, PromptResponse, ShellFolderResult, SpecialCommandDef } from '@shared/types';
 import { sessionLabel } from '@shared/defaults';
 import { mockDb, mockKeyToUnlock, mockNeedsUnlock, mockVaultLocked, mockVaultState, persistMock } from './core';
 import type { MockContext } from './index';
@@ -20,6 +20,10 @@ interface MockConn {
   cols: number;
   rows: number;
   promptId?: string;
+  /** The demo shell's folder (`cd`), the one before it (`cd -`), and the full-screen program in front (htop). */
+  cwd: string;
+  prevCwd: string;
+  busy?: string;
   /** Accepted a changed host key: its tunnels wait for the special command "tunnels:open". */
   tunnelsHeld?: boolean;
 }
@@ -29,6 +33,15 @@ export const CHANGED_KEY_HOST = 'changed-key.example.test';
 export const OLD_RSA_HOST = 'old-rsa.example.test';
 
 const conns = new Map<string, MockConn>();
+
+/** The demo shell's home (the mock server's, src/bridge/mock/sftp.ts). */
+const SHELL_HOME = '/home/demo';
+/** Resolves a `cd` argument against a folder: the folder's path, or null when it is not a folder of the mock server.
+ *  Set by the SFTP mock, which owns the server's files. */
+let resolveDir: (arg: string, cwd: string) => string | null = (arg, cwd) => (arg.startsWith('/') ? arg : `${cwd}/${arg}`);
+export function setMockDirResolver(fn: typeof resolveDir): void {
+  resolveDir = fn;
+}
 
 /** The protocol of an open mock connection (sftp:open serves S3 connections from a bucket tree). */
 export function mockConnProtocol(connId: string): string | undefined {
@@ -46,11 +59,12 @@ export function registerConnMocks(ctx: MockContext): void {
   const promptOf = (c: MockConn) => {
     const s = c.req.session;
     const host = (s.name || s.host || 'demo').replace(/\s+/g, '-').toLowerCase();
-    return `\x1b[1;32m${s.username || 'demo'}@${host}\x1b[0m:\x1b[1;34m~\x1b[0m$ `;
+    const where = c.cwd === SHELL_HOME ? '~' : c.cwd.startsWith(SHELL_HOME + '/') ? '~' + c.cwd.slice(SHELL_HOME.length) : c.cwd;
+    return `\x1b[1;32m${s.username || 'demo'}@${host}\x1b[0m:\x1b[1;34m${where}\x1b[0m$ `;
   };
 
   ctx.handle('conn:open', (req: ConnOpenRequest) => {
-    const c: MockConn = { req, line: '', log: [], closed: false, cols: req.cols || 80, rows: req.rows || 24 };
+    const c: MockConn = { req, line: '', log: [], closed: false, cols: req.cols || 80, rows: req.rows || 24, cwd: SHELL_HOME, prevCwd: SHELL_HOME };
     conns.set(req.connId, c);
     const s = req.session;
     ctx.emit('conn:onStatus', { connId: req.connId, status: 'connecting', message: `Connecting to ${sessionLabel(s)}` });
@@ -71,6 +85,12 @@ export function registerConnMocks(ctx: MockContext): void {
     log(c, `Looking up host "${s.host}" (mock)`);
     const connected = () => {
       if (c.closed) return;
+      // Windows' administrator prompt: accepted, or declined when a test sets globalThis.__mockAdminDeclined.
+      if (s.protocol === 'local' && s.local.elevated && (globalThis as { __mockAdminDeclined?: boolean }).__mockAdminDeclined) {
+        c.closed = true;
+        ctx.emit('conn:onStatus', { connId: req.connId, status: 'error', message: 'The administrator prompt was declined' });
+        return;
+      }
       ctx.emit('conn:onStatus', {
         connId: req.connId,
         status: 'connected',
@@ -185,8 +205,22 @@ export function registerConnMocks(ctx: MockContext): void {
           return;
         }
         const demo = demoCommand(cmd, c.cols, c.rows);
-        if (demo !== undefined) out(c, demo);
-        else if (cmd === 'help') out(c, `Commands: help, colors, ls, date, exit, ${DEMO_COMMANDS.join(', ')}\r\n`);
+        const cd = /^cd(?:\s+(.*))?$/.exec(cmd);
+        if (demo !== undefined) {
+          out(c, demo);
+          if (isFullScreen(cmd)) c.busy = cmd;   // in front of the shell until Ctrl+C
+        } else if (cd) {
+          const arg = (cd[1] ?? '').trim();
+          const to = arg === '' || arg === '~' ? SHELL_HOME : arg === '-' ? c.prevCwd : arg.replace(/^~(?=\/)/, SHELL_HOME);
+          const dir = resolveDir(to, c.cwd);
+          if (!dir) out(c, `-bash: cd: ${arg}: No such file or directory\r\n`);
+          else {
+            if (arg === '-') out(c, dir + '\r\n');
+            c.prevCwd = c.cwd;
+            c.cwd = dir;
+          }
+        } else if (cmd === 'pwd') out(c, c.cwd + '\r\n');
+        else if (cmd === 'help') out(c, `Commands: help, cd, pwd, colors, ls, date, exit, ${DEMO_COMMANDS.join(', ')}\r\n`);
         else if (cmd === 'colors') {
           let s = '';
           for (let i = 0; i < 16; i++) s += `\x1b[48;5;${i}m  ${String(i).padStart(2)}  \x1b[0m` + (i === 7 ? '\r\n' : '');
@@ -202,6 +236,7 @@ export function registerConnMocks(ctx: MockContext): void {
         }
       } else if (ch === '\x03') {
         c.line = '';
+        c.busy = undefined;
         out(c, '^C\r\n' + promptOf(c));
       } else if (ch >= ' ') {
         c.line += ch;
@@ -246,6 +281,18 @@ export function registerConnMocks(ctx: MockContext): void {
     { id: 'signal:KILL', label: 'SIGKILL', group: 'Signals' }
   ]);
   ctx.handle('conn:eventLog', (connId: string) => conns.get(connId)?.log ?? []);
+  // The demo shell's folder (the native host asks the server, sftp/ShellFolder.h); registered here, with the shell.
+  ctx.handle('sftp:shellFolder', async (connId: string): Promise<ShellFolderResult> => {
+    await new Promise((r) => setTimeout(r, 40));   // one exec on the server
+    const c = conns.get(connId);
+    let r: ShellFolderResult;
+    if (!c || c.closed) r = { reason: 'not connected' };
+    else if (c.req.session.protocol !== 'ssh') r = { reason: 'not an SSH connection' };
+    else if (c.busy) r = { reason: `${c.busy} is running in the terminal` };
+    else r = { path: c.cwd };
+    if (c) log(c, r.path !== undefined ? `Terminal folder: ${r.path}` : `Terminal folder not known: ${r.reason}`);
+    return r;
+  });
   ctx.on('prompts:respond', (id: string, r: PromptResponse) => {
     const done = pendingPrompts.get(id);
     pendingPrompts.delete(id);

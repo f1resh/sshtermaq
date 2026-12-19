@@ -42,11 +42,12 @@
   Your PuTTY sessions and trusted host keys come over in one click, from the registry, a `.reg` file or `~/.putty`,
   and so do the hosts in `~/.ssh/config`.
 - **A modern workspace.** Tabs, split panes, input broadcast to all panes, a command palette, quick connect, sessions
-  in folders with search, and your tabs restored at the next start.
+  in folders with search, snippets (saved commands that run with one click), and your tabs restored at the next start.
 - **Local shells next to your servers.** PowerShell, cmd, Git Bash, WSL or zsh in the same tabs and split panes as
-  your SSH sessions.
+  your SSH sessions; on Windows also as administrator.
 - **A file manager built in.**
-  - An SFTP panel next to any SSH terminal, on the terminal's own connection (no second login).
+  - An SFTP panel next to any SSH terminal, on the terminal's own connection (no second login). It opens in the
+    folder your shell is in.
   - A WinSCP-style two-pane tab with drag and drop, a transfer queue, resume, edit-on-server and folder sync.
   - Falls back to SCP on routers and other servers without SFTP.
   - S3 storage too: Amazon S3 and S3-compatible services, in the same file manager.
@@ -62,12 +63,12 @@
 ## See it in action
 
 <p align="center">
-  <img src="docs/images/demo.gif" width="900" alt="Connecting to a server from the sidebar, running a deploy, then splitting the tab and following a live access log">
+  <img src="docs/images/demo.gif" width="900" alt="Connecting to a server from the sidebar, running a deploy snippet, then splitting the tab and following a live access log with another snippet">
 </p>
 
 | | |
 |---|---|
-| <img src="docs/images/demo-file-manager.gif" alt="Downloading a folder and uploading a large file by drag and drop in the two-pane file manager"> | <img src="docs/images/demo-broadcast.gif" alt="Typing one command into three panes at once with input broadcast"> |
+| <img src="docs/images/demo-file-manager.gif" alt="Downloading a folder by drag and drop, then uploading a large file, in the two-pane file manager"> | <img src="docs/images/demo-broadcast.gif" alt="Typing one command into three panes at once with input broadcast"> |
 | **File manager:** drag and drop both ways, with the transfer queue | **Broadcast input:** one command, every pane |
 
 ## Screenshots
@@ -78,8 +79,10 @@
 | **File manager:** this computer and the server side by side, with the transfer queue | **SFTP panel** beside the terminal, on the same connection |
 | <img src="docs/images/putty-import.png" alt="Importing sessions from PuTTY"> | <img src="docs/images/session-tunnels.png" alt="Session editor on the SSH tunnels page"> |
 | **PuTTY import:** sessions and host keys in one click | **Session editor:** PuTTY's settings, including tunnels |
-| <img src="docs/images/broadcast.png" alt="Three panes running the same command with broadcast input on"> | <img src="docs/images/welcome.png" alt="Welcome screen with quick connect and recent sessions"> |
-| **Split panes** with broadcast input | **Welcome screen:** quick connect and recent sessions |
+| <img src="docs/images/broadcast.png" alt="Three panes running the same command with broadcast input on"> | <img src="docs/images/welcome.png" alt="Welcome screen with quick connect, recent sessions and the Snippets list in the sidebar"> |
+| **Split panes** with broadcast input | **Welcome screen:** quick connect, recent sessions, and your snippets beside them |
+| <img src="docs/images/snippets.png" alt="The Snippets list beside a terminal in which two snippets have run"> | <img src="docs/images/snippet-values.png" alt="A snippet asking for the number of lines and the log before it runs"> |
+| **Snippets:** saved commands, run with one click | **Placeholders:** a snippet can ask for values before it runs |
 | <img src="docs/images/s3-file-manager.png" alt="The file manager with this computer on the left and an S3 bucket on the right"> | <img src="docs/images/credentials.png" alt="Settings › Credentials listing keys and logins"> |
 | **S3 storage** in the same file manager | **Credentials:** keys and logins in one place |
 
@@ -135,7 +138,7 @@ Get the files from the [latest release](https://github.com/f1resh/sshtermaq/rele
 | Area | What you get |
 |---|---|
 | Protocols | SSH-2, Telnet (full option negotiation), Rlogin, Raw TCP, Serial (COM ports on Windows, `/dev/cu.*` on macOS, all line settings) |
-| Local terminal | Shells on this computer in tabs and split panes: Command Prompt, Windows PowerShell, PowerShell 7, Git Bash, Cygwin, MSYS2 and WSL distributions on Windows (Windows 10 1809+, ConPTY); your login shell (zsh), bash and the others in `/etc/shells` on macOS. Found automatically; any other program as a custom command line. Open with Ctrl+Shift+\` (macOS ⇧⌘T) or from the + menu; save them as sessions with a start folder and environment variables. Also from quick connect (`local:bash`, `local:pwsh`) and the command line (`-local`). New local terminals open in the folder the current shell reports (OSC 7, or OSC 9;9 for PowerShell and cmd), when it reports one. Restored tabs wait for Enter instead of starting shells by themselves |
+| Local terminal | Shells on this computer in tabs and split panes, on Windows also one by one as administrator (marked with a shield): Command Prompt, Windows PowerShell, PowerShell 7, Git Bash, Cygwin, MSYS2 and WSL distributions on Windows (Windows 10 1809+, ConPTY); your login shell (zsh), bash and the others in `/etc/shells` on macOS. Found automatically; any other program as a custom command line. Open with Ctrl+Shift+\` (macOS ⇧⌘T) or from the + menu; save them as sessions with a start folder and environment variables. Also from quick connect (`local:bash`, `local:pwsh`) and the command line (`-local`). New local terminals open in the folder the current shell reports (OSC 7, or OSC 9;9 for PowerShell and cmd), when it reports one. Restored tabs wait for Enter instead of starting shells by themselves |
 | SSH auth | Key files (OpenSSH, PEM, PuTTY PPK v2/v3 incl. Argon2 encrypted), agents (Pageant and the Windows OpenSSH agent; ssh-agent on macOS), keyboard-interactive (2FA), password; saved passwords encrypted for your user account (Windows DPAPI, macOS Keychain) |
 | Credentials | SSH keys (linked key files, or pasted keys stored encrypted) and logins (user name with a password, a key and/or an agent) in Settings › Credentials, chosen per session ("Sign in with") or for a whole folder ("Use login ›"); S3 sessions can sign in with logins too. Remembered key passphrases, an optional master password (locked at every start, asked once), and export / import in one password-protected file. Stored secrets are encrypted for your user account (Windows DPAPI, macOS Keychain), and also with the master password when one is set |
 | Host keys | Known-hosts store with new/changed-key prompts (SHA256 + MD5), logical host names, import from PuTTY and OpenSSH `known_hosts`; servers older than OpenSSH 7.2 (SHA-1 `ssh-rsa` only) with a per-session switch, which a failed connection points to. After a changed host key is accepted, the saved password is not sent and forwarding and tunnels stay off |
@@ -143,18 +146,21 @@ Get the files from the [latest release](https://github.com/f1resh/sshtermaq/rele
 | Proxies | SOCKS 4/4a/5 (with auth), HTTP CONNECT, Telnet proxy, local proxy command, SSH jump host (`localhost` behind it means the jump host itself); exclusion lists |
 | Terminal | PuTTY keyboard modes (Backspace, Home/End, function-key variants, app cursor/keypad), local echo/line editing, charsets (UTF-8, ISO-8859-x, CP125x, KOI8, CP437/866, Shift_JIS, GBK, Big5, ...), bell modes, answerback, find, zoom, copy-on-select, right-click paste, bracketed paste, multi-line paste warning |
 | Sessions | Folders, colors, notes, duplicate, restart, renamable tabs and split panes (Ctrl+Shift+R, macOS ⇧⌘R; double-click a pane's header; kept after a restart, optionally), split panes with a title bar and close button, broadcast input to all panes, workspace restore, reconnect, session logging (printable / all / SSH debug, PuTTY `&H &Y &M &D &T &P` placeholders) |
+| Snippets | Saved commands in their own folder tree beside the sessions (Alt+Shift+S, macOS ⌥⌘S). Click one to type it into the active terminal, Shift+click to insert it without Enter, or Ctrl+click (macOS ⌘-click) to send it to every pane of the tab. Placeholders `{{host}}`, `{{user}}`, `{{port}}` and `{{session}}` are filled in, and `{{?Name:default}}` asks for a value first. Optional confirmation, a pause between lines, and tags that filter the list to the current session. Also in the command palette and from a terminal selection; export / import |
 | File manager | See the next table |
-| Appearance | 15 app themes (the default is the neon-on-black SSHTermaq Neon), 30 terminal color schemes, custom scheme editor, configurable keybindings; terminal fonts chosen from those installed (monospace first), with suggestions that aren't installed marked and linked |
+| Appearance | 15 app themes (the default is the neon-on-black SSHTermaq Neon), 30 terminal color schemes, custom scheme editor, configurable keybindings; on Windows 11 (22H2 or later) an optional Mica or Acrylic background for the title bar, sidebar and status bar; terminal fonts chosen from those installed (monospace first), with suggestions that aren't installed marked and linked |
 | Keys | Key generator (Ed25519, RSA, ECDSA), inspect and convert between OpenSSH and PPK; save a new key straight to Credentials |
-| Import/export | PuTTY registry and `.reg` files, PuTTY for macOS / Unix's `~/.putty`, `~/.ssh/config` (ProxyJump, forwards, ...), JSON backup; export sessions to a PuTTY `.reg` file. Sessions that would run a command on this computer are marked, with the command shown |
+| Import/export | PuTTY registry and `.reg` files, PuTTY for macOS / Unix's `~/.putty`, `~/.ssh/config` (ProxyJump, forwards, ...), JSON backup; export sessions to a PuTTY `.reg` file, with the user name and key file of a login from Credentials; what PuTTY can't hold is named. Sessions that would run a command on this computer are marked, with the command shown |
 | Links | `ssh://`, `sftp://`, `scp://` and `telnet://` links open in SSHTermaq, after asking (any local command they would run is shown) |
-| New versions | Once a day the app asks GitHub whether a newer version is out and shows a chip in the title bar (release page, remind me tomorrow, skip this version). It never downloads anything; turn it off in Settings › About. The Microsoft Store version is updated by the Store instead |
+| New versions | Once a day the app asks GitHub whether a newer version is out and shows a chip in the title bar (release page, the winget or Homebrew upgrade command where it fits, remind me tomorrow, skip this version). It never downloads anything; turn it off in Settings › About. The Microsoft Store version is updated by the Store instead |
 
 The file manager:
 
 | Part | What you get |
 |---|---|
 | Two ways to open it | An SFTP side panel next to any SSH terminal, on the terminal's own connection (no second login); or a WinSCP-style tab with this computer on the left, the server on the right and the transfer queue below, on its own connection or on a terminal's |
+| Starts where you are | Opened from an SSH terminal, the panel and the file manager start in the folder the shell is in (after `cd`) on Linux, macOS and BSD servers; while a program runs in the terminal (mc, tmux, vim, `sudo`) or on other servers, in the session's initial folder. "Terminal folder" goes there again later. A per-session switch turns it off |
+| Fast with many small files | A folder copies several files at once (4 by default, up to 8), over SFTP and S3. On a server far away that is several times faster than one after another |
 | Protocols | SFTP, with automatic fallback to SCP for servers without SFTP (routers, BusyBox, Dropbear); S3 storage (next row) |
 | S3 storage | Amazon S3 and S3-compatible services (presets for Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces and MinIO, or any endpoint) in a file manager tab. Sign in with an access key, environment variables, an `~/.aws` profile (assume role with MFA, IAM Identity Center / SSO), a login from Credentials, or anonymously. Buckets at the top (or one bucket and a start folder), large files in parallel parts, "Copy link…" (a link valid for 1 hour to 7 days), "Copy s3:// path", self-signed certificates remembered like host keys, the system's proxy or an HTTP proxy. The list shows when each file was uploaded; downloads, conflicts and synchronize use the original time |
 | Copying and moving | F5 / F6 or drag and drop: between the panes, and from Explorer, Finder or the desktop onto either pane. Local files can also be dragged out. "Upload as…" / "Download as…" (right-click) copy one item under a new name, or move it ("… as and delete …"). Files keep their executable permission; links to folders are copied as folders |
@@ -192,7 +198,7 @@ invocation opens a new tab in the already running window.
 
 ### Data and portable mode
 
-Settings, sessions and trusted host keys live here:
+Settings, sessions, snippets and trusted host keys live here:
 - Windows: `%APPDATA%\SSHTermaq`. The Microsoft Store version keeps it in its own app storage instead
   (`%LOCALAPPDATA%\Packages\PavelAKulov.SSHTermaq_…\LocalCache\Roaming\SSHTermaq`); uninstalling it removes that too.
 - macOS: `~/Library/Application Support/SSHTermaq`.
@@ -289,7 +295,7 @@ How everything is tested, the full list of tests and how to run each part: [docs
       service (`st_tests3server`) that checks every request's signature;
   - Integration tests run against an in-process libssh test server (`native/tests/support`), itself validated with
     PuTTY's `plink` and `psftp`.
-  - `st_testserver.exe --port 2222` runs that server standalone for manual testing (user `test`, password `secret`).
+  - `st_testserver.exe --port 2222 --sftp-root <folder>` runs that server standalone for manual testing (user `test`, password `secret`).
     With `--sftp off --exec-shell git` it is an SCP-only server using Git for Windows' shell, GNU tools and OpenSSH
     `scp`.
   - File manager tests cover transfers, conflicts, resume, move, find, synchronize, edit and SCP.

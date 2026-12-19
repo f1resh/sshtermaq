@@ -1,6 +1,6 @@
 # SSHTermaq privacy policy
 
-*Last updated: 5 December 2026*
+*Last updated: 20 December 2026*
 
 SSHTermaq is an SSH, Telnet, Rlogin, Raw, serial and S3 storage client that runs on your own computer. It has no account, no
 online service and no analytics.
@@ -17,7 +17,7 @@ diagnostic-data settings in Windows apply to WebView2 as they do to Windows itse
 ## What stays on your computer
 SSHTermaq keeps these in its data folder (Windows: `%APPDATA%\SSHTermaq`; macOS:
 `~/Library/Application Support/SSHTermaq`), and nowhere else:
-- your saved sessions, folders and settings;
+- your saved sessions, folders, snippets (as plain text) and settings;
 - trusted host keys;
 - passwords you choose to save, encrypted for your user account (Windows DPAPI; on macOS with a key kept in your
   login Keychain);

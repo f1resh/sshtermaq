@@ -1,13 +1,13 @@
 /**
  * "Update" chip in the title bar when a newer version is out (src/store/updates.ts): next to the caption buttons on
  * Windows, after the traffic lights on macOS. A click opens its menu: the release page, the upgrade command where
- * there is one (Homebrew), "Remind me tomorrow" and "Skip this version".
+ * there is one (Homebrew, winget), "Remind me tomorrow" and "Skip this version".
  */
 import { CircleArrowUp } from 'lucide-react';
 import { api } from '@/bridge/api';
 import { showContextMenu, toast, type MenuItem } from '@/components/ui';
 import { openReleasePage, remindTomorrow, skipVersion, useOffer, useUpdates } from '@/store/updates';
-import { upgradeCommand } from '@/store/updatesModel';
+import { upgradeCommand, upgradeHint } from '@/store/updatesModel';
 
 export function UpdateChip() {
   const offer = useOffer();
@@ -25,7 +25,7 @@ export function UpdateChip() {
             label: `Copy “${command}”`,
             onClick: () => {
               api.app.writeClipboard(command);
-              toast.info('Copied', `Run ${command} in Terminal.`);
+              toast.info('Copied', upgradeHint(channel, command));
             }
           }
         ]

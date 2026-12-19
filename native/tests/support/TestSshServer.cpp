@@ -21,6 +21,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <list>
 #include <map>
 #include <memory>
@@ -81,6 +82,7 @@ struct ChannelState {
     bool lastCr = false;
     bool waitingForSignal = false;
     std::unique_ptr<SftpServer> sftp;
+    std::deque<std::pair<std::chrono::steady_clock::time_point, std::string>> delayed;  // sftpDelayMs: when to send
     // tcp relays (direct-tcpip / forwarded-tcpip)
     net::Socket sock;
     std::string toSocket;
@@ -113,6 +115,7 @@ struct TestSshServer::Impl {
     mutable std::condition_variable evCv;
     std::vector<std::string> events;
     std::atomic<int> lastRemoteForward{0};
+    std::atomic<size_t> peakOpenFiles{0};
 
     void event(const std::string& e) {
         {
@@ -272,7 +275,12 @@ int onData(ssh_session, ssh_channel, void* data, uint32_t len, int, void* ud) {
         case ChannelState::Mode::Sftp: {
             std::string out;
             if (!ch->sftp->feed(d, out)) finishChannel(ch, -1);
-            queue(ch, out);
+            TestSshServer::Impl* s = ch->conn->server;
+            if (ch->sftp->peakFiles() > s->peakOpenFiles) s->peakOpenFiles = ch->sftp->peakFiles();
+            if (s->opts.sftpDelayMs > 0)
+                ch->delayed.emplace_back(std::chrono::steady_clock::now() + std::chrono::milliseconds(s->opts.sftpDelayMs), out);
+            else
+                queue(ch, out);
             break;
         }
         case ChannelState::Mode::ExecProc: ch->proc->writeInput(std::string(d)); break;
@@ -337,10 +345,12 @@ int onExec(ssh_session, ssh_channel, const char* command, void* ud) {
     const std::string c = command ? command : "";
     TestSshServer::Impl* s = ch->conn->server;
     s->event("exec:" + c);
+    if (s->opts.refuseExec) return -1;
     if (!s->opts.execShell.empty()) {
         ch->mode = ChannelState::Mode::ExecProc;
         try {
-            ch->proc = ExecProcess::spawn(s->opts.execShell, s->opts.execCwd.empty() ? s->opts.sftpRoot : s->opts.execCwd, c);
+            ch->proc = ExecProcess::spawn(s->opts.execShell, s->opts.execCwd.empty() ? s->opts.sftpRoot : s->opts.execCwd,
+                                          s->opts.execPrefix + c);
         } catch (const std::exception& e) {
             ch->mode = ChannelState::Mode::Exec;
             queue(ch, std::string("cannot run: ") + e.what() + "\n");
@@ -368,8 +378,23 @@ int onSubsystem(ssh_session, ssh_channel, const char* subsystem, void* ud) {
     TestSshServer::Impl* s = ch->conn->server;
     if (name != "sftp" || !s->opts.enableSftp || s->opts.sftpRoot.empty() || ch->mode != ChannelState::Mode::None)
         return -1;
+    if (s->opts.maxSftpChannels > 0) {
+        const auto open = std::count_if(ch->conn->channels.begin(), ch->conn->channels.end(),
+                                        [](const auto& c) { return c->mode == ChannelState::Mode::Sftp && !c->remoteClosed; });
+        if (open >= s->opts.maxSftpChannels) return -1;
+    }
+    if (!s->opts.sftpCommand.empty()) {
+        try {
+            ch->proc = ExecProcess::spawn(s->opts.execShell, s->opts.sftpRoot, s->opts.sftpCommand);
+        } catch (const std::exception&) {
+            return -1;
+        }
+        ch->mode = ChannelState::Mode::ExecProc;
+        return 0;
+    }
     ch->mode = ChannelState::Mode::Sftp;
     ch->sftp = std::make_unique<SftpServer>(s->opts.sftpRoot);
+    ch->sftp->limitReads(s->opts.sftpMaxRead);
     return 0;
 }
 
@@ -586,6 +611,10 @@ bool pumpChannel(ChannelState* ch) {
         int code = 0;
         if (ch->out.empty() && ch->errOut.empty() && ch->proc->finished(code)) finishChannel(ch, code);
     }
+    while (!ch->delayed.empty() && ch->delayed.front().first <= std::chrono::steady_clock::now()) {
+        queue(ch, ch->delayed.front().second);
+        ch->delayed.pop_front();
+    }
     while (!ch->errOut.empty() && !ch->remoteClosed) {
         uint32_t window = ssh_channel_window_size(ch->channel);
         if (window == 0) break;
@@ -717,7 +746,7 @@ void TestSshServer::Impl::runConnection(ssh_session session) {
     ssh_event_add_session(ev, session);
     const auto start = Clock::now();
     while (!stopping) {
-        const int rc = ssh_event_dopoll(ev, 20);
+        const int rc = ssh_event_dopoll(ev, opts.sftpDelayMs > 0 ? 1 : 20);
         if (rc == SSH_ERROR) break;
         if (!ssh_is_connected(session)) break;
         if (!c.authenticated && Clock::now() - start > std::chrono::seconds(120)) break;
@@ -815,6 +844,7 @@ std::string TestSshServer::hostKeyType() const { return impl_->hostKeyTypeName; 
 std::string TestSshServer::hostKeyBase64() const { return impl_->hostKeyB64; }
 std::string TestSshServer::hostKeyFingerprint() const { return impl_->hostKeyFp; }
 int TestSshServer::lastRemoteForwardPort() const { return impl_->lastRemoteForward.load(); }
+size_t TestSshServer::peakOpenFiles() const { return impl_->peakOpenFiles.load(); }
 
 std::vector<std::string> TestSshServer::events() const {
     std::lock_guard lock(impl_->evMutex);

@@ -110,7 +110,9 @@ public:
     virtual void flash() = 0;
     /** 'system' | 'light' | 'dark' -> dark/light window frame. */
     virtual void setThemeSource(const std::string& source) = 0;
-    /** 'none' | 'mica' | 'acrylic' (Windows 11 backdrops). */
+    /** setBackgroundMaterial() can show a backdrop here: Windows 11 22H2 and later. */
+    virtual bool supportsBackgroundMaterial() const { return false; }
+    /** 'none' | 'mica' | 'acrylic' (Windows 11 backdrops); 'none' where they aren't supported. */
     virtual void setBackgroundMaterial(const std::string& material) = 0;
     /** Page zoom factor (UI scale), clamped to [0.25, 5]. */
     virtual void setUiScale(double factor) = 0;

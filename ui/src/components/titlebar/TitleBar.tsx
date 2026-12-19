@@ -7,7 +7,7 @@
  * after the traffic lights on macOS.
  */
 import { useRef, type ReactNode } from 'react';
-import { Command, Download, Info, KeyRound, LogOut, Maximize, PanelLeft, PanelLeftClose, PanelLeftOpen, Settings, SquarePlus, Zap } from 'lucide-react';
+import { Command, Download, Info, KeyRound, LogOut, Maximize, PanelLeftClose, PanelLeftOpen, Settings, SquarePlus, Zap } from 'lucide-react';
 import { api } from '@/bridge/api';
 import { cx, showContextMenu, type MenuItem } from '@/components/ui';
 import { runCommand } from '@/commands/commands';
@@ -22,8 +22,8 @@ import { UpdateChip } from './UpdateChip';
 import { useTitleBarLayout } from './useTitleBarLayout';
 import './titlebar.css';
 
+/** The sidebar and Snippets are left out: the button next to this menu and the sidebar's own switch show them. */
 function appMenu(): MenuItem[] {
-  const sidebar = useSettings.getState().settings.appearance.showSidebar;
   const item = (label: string, id: Parameters<typeof runCommand>[0], icon: ReactNode, extra: Partial<MenuItem> = {}): MenuItem =>
     ({ label, icon, shortcut: shortcutLabel(id), onClick: () => runCommand(id), ...extra }) as MenuItem;
   return [
@@ -34,7 +34,6 @@ function appMenu(): MenuItem[] {
     item('Key generator…', 'app.keygen', <KeyRound size={14} />),
     { type: 'separator' },
     item('Command palette', 'app.commandPalette', <Command size={14} />),
-    item('Show sidebar', 'app.toggleSidebar', <PanelLeft size={14} />, { checked: sidebar }),
     item('Full screen', 'app.fullscreen', <Maximize size={14} />, { checked: useUi.getState().fullscreen }),
     item('Settings', 'app.settings', <Settings size={14} />),
     { type: 'separator' },

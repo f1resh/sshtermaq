@@ -41,6 +41,7 @@ const MENUS: readonly { title: string; entries: readonly Entry[] }[] = [
     title: 'View',
     entries: [
       ['app.toggleSidebar', 'Show Sidebar'],
+      ['app.toggleSnippets', 'Show Snippets'],
       ['app.commandPalette', 'Command Palette…'],
       '-',
       ['term.zoomIn', 'Zoom In'],

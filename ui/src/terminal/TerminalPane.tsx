@@ -9,6 +9,7 @@ import { api } from '@/bridge/api';
 import { runCommand } from '@/commands/commands';
 import { Button, showContextMenu, type MenuItem } from '@/components/ui';
 import { shortcutLabel } from '@/commands/keybindings';
+import { snippetFromSelection } from '@/components/snippets/runSnippet';
 import { usePrompts, useSessions } from '@/store/data';
 import { useUi } from '@/store/ui';
 import { useWorkspace } from '@/store/workspace';
@@ -69,6 +70,7 @@ async function openContextMenu(session: TermSession, paneId: string, x: number, 
     { label: 'Copy All to Clipboard', onClick: run('term.copyAll') },
     { label: 'Select All', shortcut: shortcutLabel('term.selectAll'), onClick: run('term.selectAll') },
     { label: 'Find…', shortcut: shortcutLabel('term.find'), onClick: run('term.find') },
+    { label: 'Save as Snippet…', disabled: !session.hasSelection(), onClick: () => snippetFromSelection(session.selectionText()) },
     { type: 'separator' },
     { label: 'Special Commands', disabled: !connected, submenu: specials },
     { label: 'Event Log', onClick: run('pane.eventLog') },

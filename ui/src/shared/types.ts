@@ -118,6 +118,9 @@ export interface SshOptions {
   remotePortsAcceptAll: boolean;
   /** Initial remote directory of the file manager ('' => home). */
   sftpStartPath: string;
+  /** SFTP opened from a terminal (side panel, linked file manager) starts in the folder the shell is in, when the server
+   *  can tell (a shell at its prompt on Linux, macOS, BSD); otherwise in sftpStartPath. */
+  sftpFollowShell: boolean;
   /** File manager protocol: 'auto' tries SFTP and falls back to SCP. */
   fileProtocol: FileProtocol;
   /** Initial local folder of the file manager ('' => last used, else Documents). */
@@ -159,6 +162,8 @@ export interface LocalOptions {
   command: string;
   /** The folder it starts in; '' => the home folder (a leading '~' is the home folder too). */
   startDir: string;
+  /** Run it as administrator (Windows; the administrator prompt comes at every start). */
+  elevated: boolean;
 }
 
 /** How an S3 session signs in. */
@@ -409,6 +414,49 @@ export interface AppTheme {
 }
 
 /* ------------------------------------------------------------------------ */
+/* Snippets                                                                  */
+/* ------------------------------------------------------------------------ */
+
+/** A saved command run in a terminal from the sidebar's Snippets list (snippets.json, native Store). */
+export interface Snippet {
+  id: string;
+  name: string;
+  /** One or more lines; placeholders {{host}} {{user}} {{port}} {{session}} {{?Name}} {{?Name:default}}. */
+  text: string;
+  /** Folder of the snippets tree ("a/b"; "" = root). */
+  folder: string;
+  /** Press Enter after the last line (Run); false: insert only. */
+  enter: boolean;
+  /** Show the filled-in text with Run / Cancel first. */
+  confirm: boolean;
+  /** Send one line at a time with a pause of pauseMs after each Enter. */
+  pauseEnabled: boolean;
+  /** 50 ms to 10 s (the host clamps). */
+  pauseMs: number;
+  note: string;
+  /** Session tags: saved session ids, and session folder paths (subfolders included). */
+  sessionIds: string[];
+  sessionFolders: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SnippetList {
+  snippets: Snippet[];
+  /** Explicit folders and the folders of snippets, with their parents, sorted. */
+  folders: string[];
+}
+
+export interface SnippetImportResult {
+  path: string;
+  added: number;
+  /** Added as "<name> (2)": the folder already had a different snippet of that name. */
+  renamed: number;
+  /** Identical to one already here. */
+  skipped: number;
+}
+
+/* ------------------------------------------------------------------------ */
 /* Settings                                                                  */
 /* ------------------------------------------------------------------------ */
 
@@ -422,6 +470,8 @@ export type CommandId =
   | 'app.fullscreen'
   | 'app.keygen'
   | 'app.lockCredentials'
+  | 'app.toggleSnippets'
+  | 'app.newSnippet'
   | 'tab.new'
   | 'tab.newLocal'
   | 'tab.close'
@@ -549,6 +599,8 @@ export interface AppSettings {
     skipMacFiles: boolean;
     /** Parallel transfers per connection (1-6). */
     parallelTransfers: number;
+    /** Files of one folder transfer under way at once (1-8). */
+    filesAtOnce: number;
   };
 }
 
@@ -727,6 +779,15 @@ export interface ImportResult {
   errors: string[];
 }
 
+export interface PuttyExportResult {
+  path: string;
+  exported: number;
+  /** Names of the sessions left out: local terminals and S3, which PuTTY does not have. */
+  skipped: string[];
+  /** Names of the sessions exported without their key: it is in Credentials, not in a file. */
+  withoutKey: string[];
+}
+
 /* ------------------------------------------------------------------------ */
 /* SFTP                                                                      */
 /* ------------------------------------------------------------------------ */
@@ -772,7 +833,12 @@ export interface SftpOpenOptions {
   fileProtocol?: FileProtocol;
   /** Parallel transfers for this connection (1-6, default 2). */
   parallelTransfers?: number;
+  /** Files of one folder transfer under way at once (1-8, default 4). */
+  filesAtOnce?: number;
 }
+
+/** The folder the shell of an SSH terminal is in (sftp.shellFolder): a path, or why it isn't known. */
+export type ShellFolderResult = { path: string; reason?: undefined } | { path?: undefined; reason: string };
 
 export interface SftpOpenResult {
   sftpId: string;
@@ -1100,13 +1166,21 @@ export interface AppInfo {
   platform: string;
   userDataDir: string;
   portable: boolean;
-  /** How this copy was installed: the Store updates its package; Homebrew has its own upgrade command. */
+  /** How this copy was installed: the Store updates its package; Homebrew and winget have upgrade commands. */
   installChannel: InstallChannel;
   /** Version checks are possible (not a Store package, no --no-update-check). */
   updateChecks: boolean;
+  /** The window can show a Mica / Acrylic backdrop (Windows 11 22H2 and later). */
+  backgroundMaterials: boolean;
+  adminTerminals: AdminTerminals;
 }
 
-export type InstallChannel = 'store' | 'homebrew' | 'other';
+/** Local terminals with administrator rights: not on this OS, after Windows' prompt each time, or every one (the app
+ *  itself runs as administrator). */
+export type AdminTerminals = 'none' | 'prompt' | 'always';
+
+/** 'installer': the Windows installer for all users, by hand or through winget. */
+export type InstallChannel = 'store' | 'homebrew' | 'installer' | 'other';
 
 /** update:check: the latest published release on GitHub. */
 export interface UpdateCheckResult {

@@ -11,6 +11,7 @@ import { pickDefaultShell, useShells } from '@/store/shells';
 import { getActivePane, paneIdsOf, useWorkspace, type OpenTarget, type PaneState } from '@/store/workspace';
 import { createLocalSession, newId, normalizeFolder, sessionLabel } from '@shared/defaults';
 import type { LocalShellInfo, SessionConfig, SessionView } from '@shared/types';
+import { puttyExportNotes } from './exportNotes';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -69,9 +70,9 @@ export function connectSession(
 
 /**
  * A local terminal with `shell` (from shells:list), else the default shell (settings.terminal.defaultShell). Unsaved,
- * like a quick connection; it starts right away, because the user asked for it.
+ * like a quick connection; it starts right away, because the user asked for it. `elevated`: as administrator.
  */
-export async function openLocalTerminal(shell?: LocalShellInfo, target: OpenTarget = 'tab'): Promise<void> {
+export async function openLocalTerminal(shell?: LocalShellInfo, target: OpenTarget = 'tab', elevated = false): Promise<void> {
   const shells = await useShells.getState().load();
   const settings = useSettings.getState().settings;
   const chosen = shell ?? pickDefaultShell(shells, settings.terminal.defaultShell);
@@ -79,7 +80,7 @@ export async function openLocalTerminal(shell?: LocalShellInfo, target: OpenTarg
     toast.error('No local terminal', 'Local terminals need Windows 10 version 1809 or later.');
     return;
   }
-  const session = createLocalSession(chosen, settings.defaultSession);
+  const session = createLocalSession(chosen, settings.defaultSession, elevated);
   // From a local pane whose shell reported its folder: start there (not for WSL, which has its own paths).
   const active = getActivePane();
   if (active?.session.protocol === 'local' && active.cwd && !chosen.id.startsWith('wsl:')) session.local.startDir = active.cwd;
@@ -269,8 +270,16 @@ export async function deleteSessions(sessions: SessionConfig[]): Promise<void> {
 
 export async function exportSessions(ids: string[], format: 'reg' | 'json'): Promise<void> {
   try {
-    const path = format === 'reg' ? await api.importer.exportPuttyRegFile(ids) : await api.importer.exportJsonFile(ids);
-    if (path) toast.success('Exported', path);
+    if (format === 'json') {
+      const path = await api.importer.exportJsonFile(ids);
+      if (path) toast.success('Exported', path);
+      return;
+    }
+    const result = await api.importer.exportPuttyRegFile(ids);
+    if (!result) return;
+    const notes = puttyExportNotes(result);
+    if (notes) toast.show({ kind: 'warning', title: 'Exported, but not everything', message: `${notes} File: ${result.path}`, timeout: 15000 });
+    else toast.success('Exported', result.path);
   } catch (e) {
     reportError('Export failed', e);
   }
@@ -442,6 +451,24 @@ export function changePaneSettings(paneId: string): void {
   const saved = useSessions.getState().byId(p.sessionId);
   if (saved) editSession(saved.id);
   else useUi.getState().openDialog({ type: 'sessionEditor', draft: structuredClone(p.session) });
+}
+
+/** Shows the sidebar on its Snippets list; when that is already on screen, back to Sessions. */
+export async function toggleSnippets(): Promise<void> {
+  const ui = useUi.getState();
+  const shown = useSettings.getState().settings.appearance.showSidebar;
+  if (shown && ui.sidebarView === 'snippets') {
+    ui.setSidebarView('sessions');
+    return;
+  }
+  ui.setSidebarView('snippets');
+  if (!shown) {
+    try {
+      await useSettings.getState().update({ appearance: { showSidebar: true } });
+    } catch (e) {
+      reportError('Could not update settings', e);
+    }
+  }
 }
 
 export async function toggleSidebar(): Promise<void> {

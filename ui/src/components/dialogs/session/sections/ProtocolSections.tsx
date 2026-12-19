@@ -57,8 +57,8 @@ export function RloginSection() {
   return (
     <Section title="Rlogin" description="Rlogin sends both the local and the remote user name when connecting.">
       <FieldGrid cols={2}>
-        <FormField label="Local username" hint="Empty = your Windows user name">
-          <TextInput value={draft.rlogin.localUsername} placeholder="(Windows user name)" onChange={(v) => update((d) => void (d.rlogin.localUsername = v))} />
+        <FormField label="Local username" hint={`Empty = your ${osTerms.osName} user name`}>
+          <TextInput value={draft.rlogin.localUsername} placeholder={`(${osTerms.osName} user name)`} onChange={(v) => update((d) => void (d.rlogin.localUsername = v))} />
         </FormField>
         <FormField label="Remote username" hint="Set on the Session page">
           <TextInput value={draft.username} placeholder="(prompt)" onChange={(v) => update((d) => void (d.username = v))} />

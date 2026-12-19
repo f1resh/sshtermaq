@@ -33,6 +33,10 @@ test.describe('welcome screen and window', () => {
       if (os === 'darwin') await expect(button).toHaveCount(0);   // traffic lights and the menu bar are native
       else await expect(button).toBeVisible();
     }
+    if (os === 'darwin') return;
+    await banner.getByRole('button', { name: 'Application menu' }).click();
+    await expect(app.getByRole('menuitem', { name: /^Command palette/ })).toBeVisible();
+    await expect(app.getByRole('menuitem', { name: /sidebar|snippets/i })).toHaveCount(0);   // shown by their own buttons
   });
 
   test('the sidebar can be hidden and shown again', async ({ app }) => {

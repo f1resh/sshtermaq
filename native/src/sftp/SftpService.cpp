@@ -15,6 +15,7 @@
 #include "sftp/ScpFs.h"
 #include "sftp/SftpFs.h"
 #include "sftp/SftpSupport.h"
+#include "sftp/ShellFolder.h"
 #include "sftp/SftpUtil.h"
 #include "sftp/TransferEngine.h"
 
@@ -209,7 +210,7 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
             if (!c) throw SftpError("Not connected");
             t.reset();
             rfs = openS3Fs(std::move(c));
-            return registerSession(connId, rfs, opts.parallelTransfers);
+            return registerSession(connId, rfs, opts);
         }
         SshTransport* ssh = t->asSsh();
         if (!ssh) throw SftpError("File transfer is only available on SSH and S3 connections");
@@ -239,15 +240,35 @@ struct SftpCore : std::enable_shared_from_this<SftpCore> {
             }
             if (!sftpError.empty()) applog::info("sftp: " + sftpError + "; using SCP on " + connId);
         }
-        return registerSession(connId, rfs, opts.parallelTransfers);
+        return registerSession(connId, rfs, opts);
     }
 
-    Json registerSession(const std::string& connId, const std::shared_ptr<RemoteFs>& rfs, int parallelTransfers) {
+    /** The folder the shell of SSH connection `connId` is in (sftp:shellFolder): {path} or {reason}. Noted in the
+     *  connection's event log either way. */
+    Json shellFolder(const std::string& connId) {
+        checkRunning();
+        ShellFolder r;
+        std::shared_ptr<Transport> t = sessions.transport(connId);
+        SshTransport* ssh = t ? t->asSsh() : nullptr;
+        if (!t) r.reason = "not connected";
+        else if (!ssh) r.reason = "not an SSH connection";
+        else if (!ssh->isConnected()) r.reason = "not connected";
+        else {
+            std::weak_ptr<Transport> weak = t;
+            t.reset();  // never keep the connection alive from here
+            r = probeShellFolder(weak);
+        }
+        sessions.logEvent(connId, LogLevel::Info,
+                          r.path.empty() ? "Terminal folder not known: " + r.reason : "Terminal folder: " + r.path);
+        return r.path.empty() ? Json{{"reason", r.reason}} : Json{{"path", r.path}};
+    }
+
+    Json registerSession(const std::string& connId, const std::shared_ptr<RemoteFs>& rfs, const SftpOpenOptions& opts) {
         auto s = std::make_shared<SftpSession>();
         s->id = newUuid();
         s->connId = connId;
         s->fs = rfs;
-        engine->addQueue(s->id, rfs, parallelTransfers);
+        engine->addQueue(s->id, rfs, opts.parallelTransfers, opts.filesAtOnce);
         {
             std::lock_guard lk(m);
             byId[s->id] = s;
@@ -773,6 +794,7 @@ void SftpService::registerHandlers() {
     bridge.handle("sftp:open", async([core](const Json& a) {
                       return core->open(argString(a, 0), argObject<SftpOpenOptions>(a, 1));
                   }));
+    bridge.handle("sftp:shellFolder", async([core](const Json& a) { return core->shellFolder(argString(a, 0)); }));
     bridge.handle("sftp:list", async([core](const Json& a) { return core->list(argString(a, 0), argString(a, 1)); }));
     bridge.handle("sftp:stat", async([core](const Json& a) { return core->stat(argString(a, 0), argString(a, 1)); }));
     bridge.handle("sftp:realpath",

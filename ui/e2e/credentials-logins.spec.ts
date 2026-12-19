@@ -142,12 +142,39 @@ test.describe('Credentials: logins', () => {
     expect((await fit(nameCell.locator('.vault-name__text'))).whole).toBe(false);
     await expect(nameCell).toHaveAttribute('title', name);
 
-    // In a narrow window they are cut short, never into the next column; the tooltip has the whole text.
-    await app.setViewportSize({ width: 700, height: 700 });
-    await expect.poll(async () => (await fit(user)).whole).toBe(false);
-    expect((await fit(badge)).inside).toBe(true);
-    expect((await fit(user)).inside).toBe(true);
     await expect(badge).toHaveAttribute('title', 'Passphrase remembered');
     await expect(user).toHaveAttribute('title', 'AKIAIOSFODNN7EXAMPLE');
+
+    // Narrower: first the fingerprint goes, then the rows are stacked. Down to the app's smallest window (640 px)
+    // nothing is cut off on the right, nothing overlaps, and every button can be clicked.
+    const rows = dialog.locator('.vault-table .dlg-table__row');
+    const problems = () =>
+      rows.evaluateAll((els) =>
+        els.flatMap((row) => {
+          const out: string[] = [];
+          const table = row.closest('.vault-table')!.getBoundingClientRect();
+          const cells = [...row.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+          const inside = [...cells, ...[...row.querySelectorAll('button, .dlg-badge')].map((c) => c.getBoundingClientRect())];
+          if (inside.some((r) => r.right > table.right + 0.5 || r.left < table.left - 0.5)) out.push(`outside: ${row.textContent}`);
+          for (const [i, a] of cells.entries())
+            for (const b of cells.slice(i + 1))
+              if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) out.push(`overlap: ${row.textContent}`);
+          return out;
+        })
+      );
+    for (const width of [1100, 1020, 1000, 960, 920, 880, 840, 800, 700, 640]) {
+      await app.setViewportSize({ width, height: 700 });
+      await expect.poll(problems, { message: `window ${width} px wide` }).toEqual([]);
+      const content = dialog.locator('.settings-content');
+      expect(await content.evaluate((el) => el.scrollWidth - el.clientWidth), `page cut off at ${width} px`).toBe(0);
+    }
+    await expect(dialog.getByText('Fingerprint', { exact: true })).toBeHidden();
+    expect((await fit(nameCell.locator('.vault-name__text'))).whole).toBe(false);
+    expect(await user.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);  // a line of its own: whole again
+    await dialog.locator('.vault-row', { hasText: 'router' }).getByRole('button', { name: 'Delete' }).click();
+    const question = app.getByRole('dialog', { name: 'Delete "router"?' });
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await loginRow(dialog, name).getByRole('button', { name: 'Delete' }).click();
+    await expect(app.getByRole('dialog', { name: `Delete login "${name}"?` })).toBeVisible();
   });
 });

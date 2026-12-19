@@ -1,7 +1,11 @@
 #include "sftp/SftpFs.h"
 
+#include "core/Log.h"
+#include "sftp/SftpPipe.h"
 #include "sftp/SftpSupport.h"
 #include "sftp/SftpUtil.h"
+
+#include <mutex>
 
 namespace st::sftpimpl {
 
@@ -260,8 +264,28 @@ public:
     std::unique_ptr<RemoteReader> openRead(const std::string& path, uint64_t offset) override;
     std::unique_ptr<RemoteWriter> openWrite(const std::string& path, const WriteSpec& spec) override;
 
+    std::shared_ptr<RemoteFs> parallel() override {
+        std::lock_guard lk(pipeMutex_);
+        if (closed_ || lost_) return nullptr;
+        try {
+            if (!pipe_ || !pipeAlive(*pipe_)) pipe_ = openSftpPipe(transport_);
+        } catch (const ConnectionLost&) {
+            throw;
+        } catch (const SftpError& e) {
+            applog::info(std::string("sftp: one file at a time: ") + e.what());
+            pipe_.reset();
+            return nullptr;
+        }
+        return makePipeFs(shared_from_this(), pipe_);
+    }
+
     void close() override {
         if (closed_.exchange(true)) return;
+        {
+            std::lock_guard lk(pipeMutex_);
+            if (pipe_) closePipe(*pipe_);
+            pipe_.reset();
+        }
         if (lost_) return;
         auto self = shared_from_this();
         try {
@@ -282,6 +306,8 @@ private:
     std::atomic<bool> lost_{false};
     std::atomic<bool> closed_{false};
     std::string home_;
+    std::mutex pipeMutex_;
+    std::shared_ptr<SftpPipe> pipe_;  // opened by the first folder that needs it
 };
 
 class SftpReader final : public RemoteReader {

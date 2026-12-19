@@ -3,7 +3,7 @@
  * Dialog components are rendered by <DialogHost/> based on `dialog.type`.
  */
 import { create } from 'zustand';
-import type { ImportSource, SessionConfig } from '@shared/types';
+import type { ImportSource, SessionConfig, Snippet } from '@shared/types';
 import type { ChromeInsets } from '@shared/ipc';
 import { isMac } from '@shared/platform';
 
@@ -15,6 +15,16 @@ export type DialogState =
   | { type: 'about' }
   | { type: 'eventLog'; paneId: string }
   | { type: 'quickConnect'; initial?: string }
+  /** A new snippet when snippetId is empty; draft prefills it (folder, text, session tags). */
+  | { type: 'snippetEditor'; snippetId?: string; draft?: Partial<Snippet> }
+  | {
+      /** The values a snippet asks for ({{?Name}}), see askSnippetValues() in components/snippets/runSnippet.ts. */
+      type: 'snippetValues';
+      title: string;
+      fields: { name: string; value: string; secret: boolean }[];
+      confirmLabel: string;
+      onSubmit: (values: Record<string, string>) => void;
+    }
   | {
       type: 'confirm';
       title: string;
@@ -39,12 +49,19 @@ export type DialogState =
       onSubmit: (value: string) => void;
     };
 
+export type SidebarView = 'sessions' | 'snippets';
+
 export interface UiState {
   dialog: DialogState | null;
   paletteOpen: boolean;
   paletteMode: 'all' | 'sessions' | 'commands';
   /** Sidebar search text. */
   sidebarFilter: string;
+  /** Which list the sidebar shows (remembered in state.json, 'sidebar.view'). */
+  sidebarView: SidebarView;
+  /** Snippets list: search text, and the "This session" filter (remembered, 'snippets.onlySession'). */
+  snippetsFilter: string;
+  snippetsOnlySession: boolean;
   fullscreen: boolean;
   windowFocused: boolean;
   /** Room the OS keeps over the title bar (macOS: the traffic lights), CSS px. */
@@ -68,6 +85,9 @@ export interface UiState {
   closeDialog(): void;
   setPalette(open: boolean, mode?: UiState['paletteMode']): void;
   setSidebarFilter(v: string): void;
+  setSidebarView(v: SidebarView): void;
+  setSnippetsFilter(v: string): void;
+  setSnippetsOnlySession(v: boolean): void;
   set(patch: Partial<Pick<UiState, 'fullscreen' | 'windowFocused' | 'maximized' | 'chromeInsets'>>): void;
   setRenamingPane(paneId: string | null): void;
   setRenamingTab(tabId: string | null): void;
@@ -83,6 +103,9 @@ export const useUi = create<UiState>((set) => ({
   paletteOpen: false,
   paletteMode: 'all',
   sidebarFilter: '',
+  sidebarView: 'sessions',
+  snippetsFilter: '',
+  snippetsOnlySession: false,
   fullscreen: false,
   windowFocused: true,
   // macOS until the host reports them: about where the traffic lights are (none in full screen).
@@ -98,6 +121,9 @@ export const useUi = create<UiState>((set) => ({
   setPalette: (paletteOpen, paletteMode = 'all') =>
     set({ paletteOpen, paletteMode, paletteQuery: paletteMode === 'commands' ? '>' : paletteMode === 'sessions' ? '@' : '' }),
   setSidebarFilter: (sidebarFilter) => set({ sidebarFilter }),
+  setSidebarView: (sidebarView) => set({ sidebarView }),
+  setSnippetsFilter: (snippetsFilter) => set({ snippetsFilter }),
+  setSnippetsOnlySession: (snippetsOnlySession) => set({ snippetsOnlySession }),
   set: (patch) => set(patch),
   setRenamingTab: (renamingTabId) => set({ renamingTabId }),
   setRenamingPane: (renamingPaneId) => set({ renamingPaneId }),

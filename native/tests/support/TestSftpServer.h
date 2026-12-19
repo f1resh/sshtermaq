@@ -26,6 +26,10 @@ public:
 
     /** Number of currently open file / directory handles (for leak assertions). */
     size_t openHandles() const;
+    /** The most file handles open at the same time so far. */
+    size_t peakFiles() const { return peakFiles_; }
+    /** Bytes one read returns at most. */
+    void limitReads(uint32_t bytes) { maxRead_ = bytes; }
 
 private:
     struct Handle;
@@ -37,6 +41,8 @@ private:
     std::string inbuf_;
     bool initialised_ = false;
     uint64_t nextHandle_ = 1;
+    size_t peakFiles_ = 0;
+    uint32_t maxRead_ = 0;
     std::map<std::string, std::unique_ptr<Handle>> handles_;
 };
 

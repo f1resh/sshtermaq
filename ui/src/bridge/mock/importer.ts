@@ -3,8 +3,8 @@
  * JSON backup previews (with warnings, host keys and PuTTY "Default Settings") and an `apply` that really
  * writes into the mock session store, honouring the conflict policy.
  */
-import { createDefaultSession, newId, normalizeFolder } from '@shared/defaults';
-import type { ImportCandidate, ImportPreview, ImportRequest, ImportResult, ImportSource, KnownHost, SessionConfig } from '@shared/types';
+import { createDefaultSession, newId, normalizeFolder, sessionLabel } from '@shared/defaults';
+import type { ImportCandidate, ImportPreview, ImportRequest, ImportResult, ImportSource, KnownHost, PuttyExportResult, SessionConfig } from '@shared/types';
 import { mockDb, persistMock } from './core';
 import type { MockContext } from './index';
 
@@ -242,9 +242,23 @@ export function registerImporterMocks(ctx: MockContext): void {
     await delay(500);
     return apply(req, ctx);
   });
-  ctx.handle('importer:exportPuttyRegFile', async (ids: string[]) => {
+  ctx.handle('importer:exportPuttyRegFile', async (ids: string[]): Promise<PuttyExportResult> => {
     await delay(100);
-    return ids.length ? 'C:\\Users\\mock\\Documents\\sshtermaq-sessions.reg' : null;
+    const sessions = mockDb.sessions.filter((s) => ids.includes(s.id));
+    const unknown = sessions.filter((s) => s.protocol === 'local' || s.protocol === 's3');
+    if (unknown.length === sessions.length) throw new Error('Nothing to export: PuTTY has no local terminals or S3 sessions');
+    const withoutKey = sessions.filter((s) => {
+      if (s.protocol !== 'ssh') return false;
+      const login = mockDb.vaultLogins?.find((l) => l.login.id === s.ssh.auth.loginId)?.login;
+      const keyId = login ? login.keyId : s.ssh.auth.keyId;
+      return !!keyId && mockDb.vault?.find((k) => k.key.id === keyId)?.key.kind !== 'file';
+    });
+    return {
+      path: 'C:\\Users\\mock\\Documents\\sshtermaq-sessions.reg',
+      exported: sessions.length - unknown.length,
+      skipped: unknown.map((s) => sessionLabel(s)),
+      withoutKey: withoutKey.map((s) => sessionLabel(s))
+    };
   });
   ctx.handle('importer:exportJsonFile', async () => {
     await delay(100);

@@ -10,7 +10,8 @@ SSHTermaq (C++20; Windows: Win32 + WebView2; macOS: AppKit + WKWebView)
 │              core bridge handlers, CLI, embedded UI table, build info (the window, WebView2 host, WinMain,
 │              single instance and dialogs: platform/ui)
 ├─ bridge/     JSON message router  <── web view messages ──>  UI (React + xterm.js, ui/)
-├─ store/      sessions.json, settings.json, state.json, known_hosts.json, credentials.json (DPAPI), vault.json
+├─ store/      sessions.json, settings.json, state.json, known_hosts.json, credentials.json (DPAPI), vault.json,
+│              snippets.json
 │              (Credentials: keys as links or stored, encrypted, text)
 ├─ session/    SessionManager: connections, charset, local echo/edit (ldisc), session logging, prompts
 ├─ transport/  Telnet, Rlogin, Raw, Serial, Local (a shell in a pseudo-terminal)  (+ TransportFactory)
@@ -51,6 +52,11 @@ the font list on a canvas and in the page; different widths keep that pane on DO
 WebView2 gives canvases the installed fonts, so on Windows the check always passes. Cost, measured on an M1 (one pane,
 a full screen redrawn at 60 Hz): the same 60 fps, about 30% CPU with WebGL and 45% with DOM; output speed is the same
 (xterm.js parsing is the limit, not drawing).
+
+When the graphics process crashes, the connections go on and WebGL usually comes back by itself. Terminals with the
+same font and colours share one atlas of drawn characters, though, and xterm.js keeps that atlas, now empty, when more
+than one terminal uses it: all of them, and new ones, would show no text. So `termSession.ts` (`renewWebgl`) gives every
+terminal a new renderer, and with it a new atlas, once the contexts are back; "Reset terminal" does the same by hand.
 
 Version: set only in `CMakeLists.txt` (`project(SSHTermaq VERSION x.y.z)`). On every build `cmake/BuildInfo.cmake`
 writes `build/<preset>/generated/st_build_info.h` (version, build number = commit count, short commit hash with
@@ -128,7 +134,35 @@ without a word to the new page (`SessionManager::closeForPageReset`, `SftpServic
 status, prompts or progress for them), and `Bridge::newPage()` drops every answer and queued message meant for the old
 page (its request ids start at 1 again). The page keeps its workspace in the host's memory (`app:setReloadSnapshot`,
 never on disk); the new page asks `app:takeReloadInfo` once, reopens those tabs with new connections and says so.
-Taking over the live connections instead is planned for 1.3.0 ([notes/v1.3.0.md](notes/v1.3.0.md)).
+Taking over the live connections instead is planned for 1.4.0 ([notes/v1.4.0.md](notes/v1.4.0.md)).
+
+**Administrator terminals (Windows).** Windows elevates processes, not terminals, so a local terminal with
+`local.elevated` runs in a helper: the app starts its own executable again through the administrator prompt
+(`SSHTermaq.exe --admin-terminal <pipe>`, no window), and that process hosts the ConPTY and exchanges input, output, size
+and exit code over a named pipe (`platform/win/sys/ElevatedPty.h`, behind `sys::pty::Options::elevated`; the transport
+and the UI see an ordinary local terminal). One helper and one prompt per terminal; the helper ends with it and when the
+app goes away. Only elevated administrators can open the pipe, the app talks only to the process it started, and the
+helper only to its own executable. **Accepted risk:** the app's window belongs to a normal process, so other programs of
+the same user could control it and, through it, the administrator's shell. Windows Terminal avoids this by not mixing
+the two in a window; Windows' `sudo` (inline) and gsudo accept it, as here. So nothing is elevated without being asked
+for, a restored tab waits for Enter, and the terminal is marked in the tab, the pane and the status bar. When the app
+itself runs as administrator no helper is needed and every local terminal is marked (`app:info`'s `adminTerminals`).
+
+**Keyboard focus.** `ui/src/terminal/terminalFocus.ts`: the active terminal takes the keyboard when the window comes to
+the front, when a menu closes and leaves it nowhere, and when the command palette closes (before the chosen command
+runs, so what that opens can take it); not from a dialog, a menu or a text field.
+
+**Mica / Acrylic (Windows 11 22H2+).** `HostWindowWin::applyBackdrop` sets the DWM backdrop and extends the frame over
+the whole window; the web view's background is transparent, so the backdrop shows where the page is translucent
+(`withMaterial` in `ui/src/theme/applyTheme.ts`: title bar, status bar and sidebar only). Two rules keep it clean:
+- `WS_SYSMENU` is off while a backdrop shows. Otherwise Windows draws its own window buttons under the page's. The
+  window menu goes with that style, so the window opens it itself (`showWindowMenu`: Alt+Space, the taskbar, a
+  right-click on the title bar).
+- The window itself is painted black, also under the web view. Windows adds its colour to the backdrop, and black
+  counts as transparent; the white painted before the page loads would turn the backdrop light grey.
+
+Full screen has no backdrop. `app:info` says whether the system has backdrops (`backgroundMaterials`); without them the
+saved setting is kept but not applied, and the Settings row says what it needs.
 
 **The version check.** `update:check` (`app/UpdateCheck`, in CoreHandlers) makes one HTTPS request through
 `sys/Http` (WinHTTP / NSURLSession, the system's proxy settings, 10 s, at most 1 MB) for GitHub's
@@ -138,6 +172,9 @@ When to ask is the page's choice (`ui/src/store/updates.ts`: 5 s after start, th
 version and "remind me tomorrow" in `state.json` under `updateCheck`; the setting `behavior.checkForUpdates`). It is
 refused in a Store package (`sys::installChannel()`: `GetCurrentPackageFullName`) and with `--no-update-check`
 (`app:info` says so in `installChannel` / `updateChecks`); `ui/scripts/app.mjs` passes that flag unless asked not to.
+The notice offers an upgrade command where one fits: Homebrew's for a cask, `winget upgrade f1resh.SSHTermaq` for the
+Windows installer's copy (its uninstall entry under HKLM names the folder the app runs from, `win/sys/InstalledCopy`).
+A zip, a portable copy and one installed for a single user only get the release page.
 
 **macOS decision** (step B3 of the port, measured with [native/tools/hostprobe](../native/tools/hostprobe/README.md)):
 `callAsyncJavaScript` moves about 225 MB/s, 4× what xterm.js can render, passes the messages as data (never as
@@ -202,14 +239,14 @@ breaks existing installs. Change one only with a migration that reads the old va
 | `enc:` prefix of encrypted proxy passwords | `native/src/store/Store.cpp` | stored proxy passwords are read as plain text |
 | Second start (Windows): the mutex `Local\SSHTermaq-<key>` (the key: SHA-256 of the data folder, `app/App.cpp`), the window class `SSHTermaqMainWindow`, its properties `SSHTermaq.Instance` and `SSHTermaq.Instance.<key>`, and the `WM_COPYDATA` id `STR2` with "key, cwd, command line" (`STRC` without the key: 1.1.0 and older, sent only to an unmarked window, refused by 1.2.0) | `native/src/platform/win/ui/AppWin.cpp`, `HostWindowWin.h` | a second start of another version no longer reaches the running window, or starts a second instance on the same data folder |
 | Data folder `SSHTermaq` (`%APPDATA%\SSHTermaq`, `~/Library/Application Support/SSHTermaq`), portable `portable.flag` / `data` next to the exe, `SSHTERMAQ_DATA_DIR` | `native/src/app/Paths.cpp` | sessions, settings and known hosts are not found; portable copies and scripts stop working |
-| Data file names `sessions.json`, `settings.json`, `state.json`, `known_hosts.json`, `credentials.json`, `vault.json` and their `version` fields | `native/src/store/Store.cpp` | the same; a format change needs a version bump and a reader for the old version |
+| Data file names `sessions.json`, `settings.json`, `state.json`, `known_hosts.json`, `credentials.json`, `vault.json`, `snippets.json` and their `version` fields | `native/src/store/Store.cpp`, `native/src/store/Snippets.cpp` | the same; a format change needs a version bump and a reader for the old version |
 | JSON field names and enum values of `SessionConfig` / `AppSettings` | `ui/src/shared/types.ts`, `native/src/core/Types.h` | saved sessions and settings lose those values (they are stored as these names) |
-| Backup format tag `sshtermaq-sessions` | `native/src/importers/Importers.cpp` | exported backups no longer import |
+| Backup format tag `sshtermaq-sessions`; snippets export format tag `sshtermaq-snippets` | `native/src/importers/Importers.cpp`, `native/src/store/Snippets.cpp` | exported backups / snippet files no longer import |
 | Partial download suffix `.st-partial` and its record `.st-partial.info` (JSON: `remote`, `size`, `mtime`) | `native/src/sftp/TransferEngine.cpp` | interrupted downloads no longer resume (they start over) |
 | Microsoft Store identity `PavelAKulov.SSHTermaq` and publisher | `scripts/windows/AppxManifest.xml.in` (set by Partner Center) | the Store no longer accepts the package as an update |
-| Installer `AppId` `{6C8B2E0B-…}` | `scripts/windows/installer.iss` | an upgrade installs a second copy instead of replacing the first |
+| Installer `AppId` `{6C8B2E0B-…}` | `scripts/windows/installer.iss`, `native/src/platform/win/sys/InstalledCopy.h` | an upgrade installs a second copy instead of replacing the first; the update notice no longer offers winget |
 | macOS bundle identifier `io.github.f1resh.sshtermaq` | `native/res/macos/Info.plist.in` | macOS treats it as another app: the local network permission is asked again, macOS's own files for the app (caches, saved window state) start over, and the Homebrew cask's `zap` paths no longer match |
-| Package names: Store / winget ID `9PPK5DXCRQRC`, Homebrew `f1resh/tap/sshtermaq` | the Store listing, the `f1resh/homebrew-tap` repository | install commands in the README, on the website and in lists stop working |
+| Package names: Store ID `9PPK5DXCRQRC`, winget `f1resh.SSHTermaq`, Homebrew `f1resh/tap/sshtermaq` | the Store listing, the `f1resh/homebrew-tap` repository | install commands in the README, on the website and in lists, and the upgrade command the app offers (`ui/src/store/updatesModel.ts`), stop working |
 
 ## Module ownership
 
@@ -224,12 +261,12 @@ breaks existing installs. Change one only with a migration that reads the old va
 | `sftp` | `native/src/sftp/**`, `native/src/localfs/**`, `native/tests/sftp/**`, `ui/src/components/files/**`, `ui/src/bridge/mock/{sftp,local}.ts` |
 | `platform` | `native/src/platform/**`, `native/tests/platform/**`, `cmake/CheckPlatformBoundaries.cmake`, `cmake/platform_allowlist.txt`, `triplets/**` |
 | `testinfra` | `native/tests/support/**`, `scripts/**` |
-| `ui-shell` | `ui/src/App.tsx`, `ui/src/components/{titlebar,sidebar,layout,palette,welcome,statusbar,quickconnect}/**`, `ui/src/commands/**`, `ui/src/theme/**`, `ui/src/store/**` (keep exported APIs), `ui/src/bridge/mock/{index,core}.ts` |
+| `ui-shell` | `ui/src/App.tsx`, `ui/src/components/{titlebar,sidebar,layout,palette,welcome,statusbar,quickconnect,snippets}/**`, `ui/src/commands/**`, `ui/src/theme/**`, `ui/src/store/**` (keep exported APIs), `ui/src/bridge/mock/{index,core,snippets}.ts` |
 | `ui-terminal` | `ui/src/terminal/**`, `ui/src/bridge/mock/conn.ts` |
 | `ui-dialogs` | `ui/src/components/dialogs/**`, `ui/src/shared/types.ts` + `defaults.ts` (additions), `ui/src/bridge/mock/{importer,keys}.ts` |
 
 Bridge handler ownership: `conn:*`, `prompts:*` → session · `importer:*`, `keys:*`, `knownHosts:importOpenSsh` →
-keys-import · `sftp:*`, `local:*` → sftp · `s3:*` → host (`s3:profiles` in CoreHandlers) · everything else (`sessions`, `credentials`, `settings`, `knownHosts` list/remove,
+keys-import · `sftp:*`, `local:*` → sftp · `s3:*` → host (`s3:profiles` in CoreHandlers) · everything else (`sessions`, `snippets`, `credentials`, `settings`, `knownHosts` list/remove,
 `serial`, `dialog`, `app`, `update`, `window`) → host. The host's composition root calls `registerConnHandlers`,
 `registerImportHandlers`, `SftpService::registerHandlers`, `LocalFsService::registerHandlers` and its own core
 handlers, and calls `ui::dialogs::init` and `ui::dnd::init` once the main window exists (`ui::UiThread` sets up
@@ -244,6 +281,18 @@ the terminal it was opened from (`linkedPaneId`, no second login) or on a connec
 of the session (`noShell`, no tunnels / X11 / agent forwarding) opened by `ui/src/components/files/filesConn.ts`.
 On that connection `sftp:open` picks the protocol (`ssh.fileProtocol`: auto = SFTP, falling back to SCP).
 
+Opened from a terminal (the panel, a linked file manager), the server side starts in the folder the terminal's shell
+is in (`ssh.sftpFollowShell`, on by default; `ui/src/components/files/startFolder.ts`), else in `ssh.sftpStartPath`,
+else home; a start folder that doesn't list falls back the same way. `sftp:shellFolder {connId}` (`sftp/ShellFolder`)
+asks the server with one exec channel on that connection (`exec sh -c '<one-line script>'`, so `$PPID` is the
+connection's sshd process whatever the login shell): the terminal's shell is sshd's only child with a terminal
+(tpgid > 0 in `ps -A -o pid= -o ppid= -o tpgid= -o comm=`), the leader of that terminal's foreground group must be a
+known shell (so a shell at its prompt, nested shells included; mc / tmux / vim / `su` / a running command are not),
+and its folder comes from `/proc/<pid>/cwd`, else `lsof -Fn`. The answer is read between marker lines (`~/.bashrc`
+may print first) within 2 s; anything else is `{reason}`, never an error, and both go to the connection's event log
+(`SessionManager::logEvent`). Only asked on open and by the "Terminal folder" button: the panel does not follow `cd`.
+`ExecChannel` (one command on an exec channel, bounded steps on the connection thread) is shared with `ScpFs`.
+
 Native layering (`native/src/sftp`):
 
 - `RemoteFs` — protocol-neutral remote file access. `SftpFs` (libssh sftp, pipelined `RemoteFile`) and `ScpFs`
@@ -251,7 +300,16 @@ Native layering (`native/src/sftp`):
   BusyBox / plain formats — and the scp protocol, one `scp -f` / `scp -t` channel per file). Every libssh call runs
   in bounded steps on the connection thread through `SshTransport::post`, so the terminal on the same connection
   stays responsive.
-- `TransferEngine` — one queue per remote session (1–6 workers), recursive planning (reported as `listing` with the
+- `SftpPipe` — a second SFTP channel for folders of many files. libssh's open, stat, close and set-times calls wait for
+  the server on the connection thread, so they never overlap and a small file costs 4 to 6 round trips. `SftpPipe`
+  speaks SFTP v3 itself for these per-file calls: requests are written to the channel, answers come through its data
+  callback and wake the thread that asked; the connection thread never waits. A download needs two round trips (open;
+  size and data), an upload three (exists?; open; data, close and time). `RemoteFs::parallel()` hands it out, opened by
+  the first folder; nullptr for SCP, or when the server refuses a second channel (then one file at a time, as before).
+  S3 returns itself: its calls are separate requests anyway. Single files still go through `SftpFs`.
+- `TransferEngine` — one queue per remote session (1–6 workers); inside a folder up to "Files at once in a folder" (1–8)
+  files under way: folders first, level by level, then the small files, with at most one file of 8 MB or more beside
+  them. The first error stops the others, recursive planning (reported as `listing` with the
   files found so far, before the copy starts; downloads onto a disk that ignores letter case number the names that
   differ only in case; uploads may leave out macOS Finder's `.DS_Store` / `._*` files), conflict policy per request
   (ask → `sftp:onConflict` / `sftp:resolveConflict`, one question per request at a time, "apply to all"), resume
@@ -269,7 +327,8 @@ Native layering (`native/src/sftp`):
   Explorer / Finder dropped on a pane or the SFTP panel come in through `files:pathsForFiles`.
 
 Tests: `native/tests/sftp` (transfers, conflicts, resume, move, find, sync, edit, SCP against real GNU `ls` and
-OpenSSH `scp` run through Git for Windows' `sh.exe` by the test server), `native/tests/platform/win/ui` (local
+OpenSSH `scp` run through Git for Windows' `sh.exe` by the test server; the terminal folder script run by that shell
+with stand-in `ps` / `readlink` / `lsof` describing a server's processes), `native/tests/platform/win/ui` (local
 files, drag & drop of local files). `st_testserver --sftp off --exec-shell git` serves an SCP-only server.
 
 ## S3 storage
@@ -313,6 +372,39 @@ drives it like any files pane (`conn:open` → status → `sftp:open`).
   - Quick connect `s3://bucket/folder`, also on the command line;
   - the certificate prompt (`CertificateDialog`);
   - the file manager: no Permissions column, the bucket list read-only, `LinkDialog`.
+
+## Snippets
+
+Saved commands that are typed into the active terminal (1.3.0). They live in their own file, not in the sessions.
+
+- `native/src/store/Snippets` (`Store::snippets()`): `snippets.json` (`{version: 1, snippets, folders}`), written
+  atomically; a corrupt file is set aside as for the other stores. The snippets have their own folder tree (empty
+  folders are kept in `folders`). Path helpers shared with the session folders are in `store/FolderPaths.h`.
+  - `normalize`: defaults, the name of a nameless snippet (its first line, cut to 40 characters), `pauseMs`
+    clamped to 50–10000.
+  - Session tags: `sessionIds` and `sessionFolders` (a folder tags its subfolders too). `Store` keeps them in step
+    with the sessions: a renamed session folder renames the tag, a deleted session or folder removes it.
+  - Export / import: `{"format": "sshtermaq-snippets", version, exportedAt, snippets, folders}`. Import gives every
+    snippet a new id, skips one that is already there (same folder, name and text), names a clash "Name (2)" and drops
+    tags of sessions this computer doesn't have. Not part of the sessions' JSON backup.
+- Bridge (`CoreHandlers.cpp`): `snippets:list`, `save`, `saveMany`, `delete`, `createFolder`, `renameFolder`,
+  `deleteFolder`, `exportFile`, `importFile` (the last two ask for the file when no path is given) and the event
+  `snippets:onChanged`.
+- UI: `ui/src/components/snippets/`.
+  - `snippetModel.ts` (pure, unit-tested): placeholders (`{{host}}`, `{{user}}`, `{{port}}`, `{{session}}`, asked
+    `{{?Name}}` / `{{?Name:default}}`), the writes of a run, the panes it reaches, why it can't run, tags, the
+    password warning and the tree.
+  - `runSnippet.ts`: a run asks for values, asks first when the snippet says so, then writes through `conn:write`
+    to the pane (every connected pane of the tab with Ctrl/Cmd, or when the tab broadcasts). Without a pause the
+    whole text is one write; with one, one write per line. Lines end with `\r`, as Enter does; charset conversion
+    and local echo are the connection's, as for typing.
+  - `SnippetsView.tsx` is the sidebar's second list (Sessions | Snippets, `useUi.sidebarView`); the list, the
+    "This session" filter and collapsed folders are remembered in `state.json` (`sidebar.view`,
+    `snippets.onlySession`, `snippets.collapsed`). `SnippetEditor.tsx`, `SnippetValuesDialog.tsx`; the store is
+    `useSnippets` in `store/data.ts`. The command palette lists snippets as "Snippet: <name>".
+  - Mock backend: `bridge/mock/snippets.ts`.
+
+Tests: `native/tests/store` (Snippets section), `snippetModel.test.ts`, `ui/e2e/snippets.spec.ts`.
 
 ## Building & testing
 
@@ -365,4 +457,4 @@ Known gaps: GSSAPI, SSH-1, SUPDUP, bare ssh-connection, SSH certificates, connec
 - [x] PSFTP/PSCP → SFTP side panel + file manager tab (WinSCP-style): local + server panes, SFTP with SCP fallback, copy/move (F5/F6, drag & drop between the panes and in from Explorer, local files out), conflicts (ask/overwrite/newer/skip/resume/rename), resume, edit with auto-upload, synchronize, find, bookmarks, chmod; PuTTYgen → keygen/convert/inspect; Pageant → agent support
 - [x] Import: PuTTY registry sessions + Default Settings + SSH host keys, .reg files, export to .reg; ~/.ssh/config; OpenSSH known_hosts; JSON backup
 - [x] CLI: `-ssh -telnet -rlogin -raw -serial [user@]host -P -l -pw -i -load -L -R -D -A -a -X -x -C -4 -6 -N -m -sercfg`, `sftp://` / `scp://` URLs
-- [x] Modern: tabs (reorder, colours, rename, title from terminal / session name / host), split panes, broadcast input, command palette, quick connect, sidebar (folders, search, drag & drop), app themes + terminal schemes, Mica (off since 1.1.0, see v1.2.0 plan), settings UI, custom keybindings, reconnect, workspace restore, find, zoom, portable mode
+- [x] Modern: tabs (reorder, colours, rename, title from terminal / session name / host), split panes, broadcast input, command palette, quick connect, sidebar (folders, search, drag & drop), app themes + terminal schemes, Mica / Acrylic on Windows 11, settings UI, custom keybindings, reconnect, workspace restore, find, zoom, portable mode

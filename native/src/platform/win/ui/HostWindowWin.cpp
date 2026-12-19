@@ -5,6 +5,7 @@
 #include "core/Strings.h"
 #include "platform/sys/Errors.h"
 #include "platform/win/sys/WinText.h"
+#include "platform/win/sys/WinVersion.h"
 
 #include <objbase.h>
 #include <unknwn.h>
@@ -36,6 +37,8 @@ constexpr int kMinHeight = 400;
 #ifndef DWMWA_SYSTEMBACKDROP_TYPE
 #define DWMWA_SYSTEMBACKDROP_TYPE 38
 #endif
+/** Sent by the taskbar for the window menu (Shift+right-click on the button); not in the SDK headers. */
+constexpr UINT WM_POPUPSYSTEMMENU = 0x0313;
 
 int scale(int v, UINT dpi) { return MulDiv(v, static_cast<int>(dpi), 96); }
 
@@ -143,10 +146,11 @@ bool HostWindowWin::create() {
         return false;
     }
     if (!options_.instanceKey.empty()) markInstanceWindow(hwnd_, options_.instanceKey);
-    // Make DWM extend the frame (shadow + Win11 rounded corners) and recompute the client area.
-    MARGINS m{0, 0, 1, 0};
-    DwmExtendFrameIntoClientArea(hwnd_, &m);
+    windowMenu_ = GetSystemMenu(hwnd_, FALSE);  // now: without WS_SYSMENU there is none to get
+    // Make DWM extend the frame (shadow + Win11 rounded corners, or the backdrop chosen before the window existed) and
+    // recompute the client area.
     applyFrameTheme();
+    applyBackdrop();
     SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
     restorePlacement(showCommand);
     UpdateWindow(hwnd_);
@@ -211,13 +215,34 @@ LRESULT HostWindowWin::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         }
 
         case WM_ERASEBKGND: {
-            RECT rc;
-            GetClientRect(hwnd_, &rc);
-            HBRUSH b = CreateSolidBrush(backgroundColor());
-            FillRect(reinterpret_cast<HDC>(wp), &rc, b);
-            DeleteObject(b);
+            paintBackground(reinterpret_cast<HDC>(wp));
             return 1;
         }
+
+        // Under a backdrop the window has no WS_SYSMENU (see updateCaptionButtons), so Windows doesn't open the window
+        // menu by itself: Alt+Space, the taskbar button and a right-click on the title bar.
+        case WM_SYSCOMMAND:
+            if ((wp & 0xFFF0) == SC_KEYMENU && lp == L' ' && backdropShown()) {
+                POINT pt{0, 0};
+                ClientToScreen(hwnd_, &pt);
+                showWindowMenu(pt);
+                return 0;
+            }
+            break;
+
+        case WM_POPUPSYSTEMMENU:
+            if (backdropShown()) {
+                showWindowMenu({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+                return 0;
+            }
+            break;
+
+        case WM_NCRBUTTONUP:
+            if (wp == HTCAPTION && backdropShown()) {
+                showWindowMenu({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+                return 0;
+            }
+            break;
 
         case WM_ACTIVATE: {
             const bool focused = LOWORD(wp) != WA_INACTIVE;
@@ -649,7 +674,7 @@ void HostWindowWin::applyControllerBackground() {
     ComPtr<ICoreWebView2Controller2> c2;
     if (!web_->controller || FAILED(web_->controller.As(&c2))) return;
     COREWEBVIEW2_COLOR color{};
-    if (backdrop_ != "none" && !fullscreen_) {
+    if (backdropShown()) {
         color = {0, 0, 0, 0};  // transparent: let the DWM backdrop show through
     } else {
         COLORREF bg = backgroundColor();
@@ -688,13 +713,61 @@ void HostWindowWin::applyFrameTheme() {
 void HostWindowWin::applyBackdrop() {
     if (!hwnd_) return;
     int type = 1;  // DWMSBT_NONE
-    if (backdrop_ == "mica") type = 2;          // DWMSBT_MAINWINDOW
-    else if (backdrop_ == "acrylic") type = 3;  // DWMSBT_TRANSIENTWINDOW
-    if (fullscreen_) type = 1;
+    if (backdropShown()) type = backdrop_ == "mica" ? 2 : 3;  // DWMSBT_MAINWINDOW : DWMSBT_TRANSIENTWINDOW
+    updateCaptionButtons();
+    // The backdrop fills the frame, so the frame covers the whole window; it shows where the page is translucent.
     MARGINS m = type == 1 ? MARGINS{0, 0, 1, 0} : MARGINS{-1, -1, -1, -1};
     DwmExtendFrameIntoClientArea(hwnd_, &m);
     DwmSetWindowAttribute(hwnd_, DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof(type));
     applyControllerBackground();
+    // What was painted before must go, also under the web view: WM_ERASEBKGND leaves child windows out
+    // (WS_CLIPCHILDREN), and Windows adds the old colour to the backdrop (white turned it light grey).
+    if (HDC dc = GetDCEx(hwnd_, nullptr, DCX_CACHE)) {
+        paintBackground(dc);
+        ReleaseDC(hwnd_, dc);
+    }
+}
+
+void HostWindowWin::paintBackground(HDC dc) const {
+    RECT rc;
+    GetClientRect(hwnd_, &rc);
+    // Black has no alpha in GDI: inside the extended frame it is the transparent colour.
+    HBRUSH b = CreateSolidBrush(backdropShown() ? RGB(0, 0, 0) : backgroundColor());
+    FillRect(dc, &rc, b);
+    DeleteObject(b);
+}
+
+/**
+ * With the frame extended over the window, Windows draws its own minimize / maximize / close buttons under the page's
+ * (seen doubled). It draws them only for a window with WS_SYSMENU; showWindowMenu() stands in for the menu that goes
+ * with the style. Minimize, maximize, snapping and Alt+F4 don't depend on it.
+ */
+void HostWindowWin::updateCaptionButtons() {
+    if (fullscreen_) return;  // toggleFullscreen() sets the styles
+    const LONG_PTR style = GetWindowLongPtrW(hwnd_, GWL_STYLE);
+    const LONG_PTR wanted = backdropShown() ? style & ~static_cast<LONG_PTR>(WS_SYSMENU) : style | WS_SYSMENU;
+    if (wanted == style) return;
+    SetWindowLongPtrW(hwnd_, GWL_STYLE, wanted);
+    SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
+void HostWindowWin::showWindowMenu(POINT at) {
+    const HMENU menu = windowMenu_;
+    if (!menu) return;
+    const bool zoomed = IsZoomed(hwnd_), iconic = IsIconic(hwnd_);
+    const auto enable = [&](UINT id, bool on) { EnableMenuItem(menu, id, MF_BYCOMMAND | (on ? MF_ENABLED : MF_GRAYED)); };
+    enable(SC_RESTORE, zoomed || iconic);
+    enable(SC_MOVE, !zoomed && !iconic);
+    enable(SC_SIZE, !zoomed && !iconic);
+    enable(SC_MINIMIZE, !iconic);
+    enable(SC_MAXIMIZE, !zoomed);
+    enable(SC_CLOSE, true);
+    SetMenuDefaultItem(menu, SC_CLOSE, FALSE);
+    SetForegroundWindow(hwnd_);  // otherwise a click elsewhere doesn't close the menu
+    const UINT align = GetSystemMetrics(SM_MENUDROPALIGNMENT) ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
+    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | align, at.x, at.y, 0, hwnd_, nullptr);
+    if (cmd) PostMessageW(hwnd_, WM_SYSCOMMAND, static_cast<WPARAM>(cmd), 0);
 }
 
 void HostWindowWin::setThemeSource(const std::string& source) {
@@ -704,8 +777,16 @@ void HostWindowWin::setThemeSource(const std::string& source) {
     InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
+bool HostWindowWin::supportsBackgroundMaterial() const {
+    static const bool supported = sys::windowsBuild() >= 22621;  // DWMWA_SYSTEMBACKDROP_TYPE: Windows 11 22H2
+    return supported;
+}
+
 void HostWindowWin::setBackgroundMaterial(const std::string& material) {
-    backdrop_ = (material == "mica" || material == "acrylic") ? material : "none";
+    const std::string wanted =
+        supportsBackgroundMaterial() && (material == "mica" || material == "acrylic") ? material : "none";
+    if (wanted == backdrop_) return;
+    backdrop_ = wanted;
     applyBackdrop();
 }
 

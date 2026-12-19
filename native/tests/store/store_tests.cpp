@@ -1111,3 +1111,218 @@ TEST_CASE("vault: export and import (one sealed file, ids kept, merged)", "[stor
     CHECK_FALSE(c.passphrase(linkedId).has_value());
     CHECK(c.storedKeyText(storedId) == keyText);
 }
+
+/* ------------------------------------------------------------------------ */
+/* Snippets                                                                  */
+/* ------------------------------------------------------------------------ */
+
+namespace {
+
+Json snippetDoc(const std::string& id, const std::string& name, const std::string& folder = {}, const std::string& text = "uptime") {
+    return Json{{"id", id}, {"name", name}, {"folder", folder}, {"text", text}};
+}
+
+const Json* findSnippet(const Json& list, const std::string& id) {
+    for (const auto& s : list["snippets"])
+        if (s["id"] == id) return &s;
+    return nullptr;
+}
+
+}  // namespace
+
+TEST_CASE("snippets: save normalizes, keeps unknown fields, persists and notifies", "[store][snippets]") {
+    test::TempDir tmp;
+    int changes = 0;
+    {
+        Store store(tmp.path());
+        store.load();
+        REQUIRE(store.snippets().listJson() == Json{{"snippets", Json::array()}, {"folders", Json::array()}});
+        store.snippets().onChanged = [&] { ++changes; };
+
+        Json in = {{"name", "  Restart nginx "}, {"text", "sudo systemctl restart nginx"}, {"folder", "/Web//Servers/"},
+                   {"pauseMs", 5}, {"sessionIds", Json::array({"a", "", "a", 3})}, {"sessionFolders", Json::array({"/Prod/", "Prod"})},
+                   {"enter", "yes"}, {"future", Json{{"x", 1}}}};
+        Json saved = store.snippets().save(in);
+        REQUIRE(changes == 1);
+        REQUIRE_FALSE(saved["id"].get<std::string>().empty());
+        REQUIRE(saved["name"] == "Restart nginx");
+        REQUIRE(saved["folder"] == "Web/Servers");
+        REQUIRE(saved["enter"] == true);  // wrong type: the default
+        REQUIRE(saved["confirm"] == false);
+        REQUIRE(saved["pauseEnabled"] == false);
+        REQUIRE(saved["pauseMs"] == Snippets::kMinPauseMs);  // clamped
+        REQUIRE(saved["sessionIds"] == Json::array({"a"}));
+        REQUIRE(saved["sessionFolders"] == Json::array({"Prod"}));
+        REQUIRE(saved["future"]["x"] == 1);
+        REQUIRE(saved["createdAt"].get<int64_t>() > 0);
+
+        // Update keeps createdAt; a nameless snippet is named after its first line.
+        Json edit = saved;
+        edit["pauseMs"] = 99999;
+        edit["createdAt"] = 0;
+        Json updated = store.snippets().save(edit);
+        REQUIRE(updated["createdAt"] == saved["createdAt"]);
+        REQUIRE(updated["pauseMs"] == Snippets::kMaxPauseMs);
+        Json nameless = store.snippets().save(Json{{"text", "\n   df -h   \nfree -m"}});
+        REQUIRE(nameless["name"] == "df -h");
+        REQUIRE(store.snippets().listJson()["folders"] == Json::array({"Web", "Web/Servers"}));
+        REQUIRE_THROWS(store.snippets().save(Json::array()));
+    }
+    Store again(tmp.path());
+    again.load();
+    Json list = again.snippets().listJson();
+    REQUIRE(list["snippets"].size() == 2);
+    REQUIRE(list["snippets"][0]["future"]["x"] == 1);
+    REQUIRE(sys::readFile(tmp.path() / "snippets.json")->find("\"version\": 1") != std::string::npos);
+}
+
+TEST_CASE("snippets: bulk save, delete, duplicate ids on disk, corrupt file", "[store][snippets]") {
+    test::TempDir tmp;
+    spit(tmp.path() / "snippets.json", R"({"snippets":[{"id":"x","name":"A"},{"id":"x","name":"B"},7]})");
+    Store store(tmp.path());
+    store.load();
+    Json list = store.snippets().listJson();
+    REQUIRE(list["snippets"].size() == 2);
+    REQUIRE(list["snippets"][0]["id"] == "x");
+    REQUIRE(list["snippets"][1]["id"] != "x");  // the later copy got a fresh id
+
+    int changes = 0;
+    store.snippets().onChanged = [&] { ++changes; };
+    store.snippets().saveMany(Json::array({snippetDoc("x", "A", "Moved"), snippetDoc("y", "New")}));
+    REQUIRE(changes == 1);
+    list = store.snippets().listJson();
+    REQUIRE(list["snippets"].size() == 3);
+    REQUIRE((*findSnippet(list, "x"))["folder"] == "Moved");
+    store.snippets().remove({"x", "nope"});
+    REQUIRE(changes == 2);
+    store.snippets().remove({"nope"});  // nothing removed: no write, no event
+    REQUIRE(changes == 2);
+    REQUIRE(store.snippets().listJson()["snippets"].size() == 2);
+
+    spit(tmp.path() / "snippets.json", "[1,2]");
+    Store corrupt(tmp.path());
+    corrupt.load();
+    REQUIRE(corrupt.snippets().listJson()["snippets"].empty());
+    REQUIRE(countFiles(tmp.path(), "snippets.json.corrupt-") == 1);
+    corrupt.snippets().save(snippetDoc("", "after"));
+    REQUIRE(corrupt.snippets().listJson()["snippets"].size() == 1);
+}
+
+TEST_CASE("snippets: folders create, rename, delete keeping or removing", "[store][snippets]") {
+    test::TempDir tmp;
+    Store store(tmp.path());
+    store.load();
+    Snippets& sn = store.snippets();
+    sn.createFolder("Empty");
+    sn.createFolder("/Empty/");  // duplicate
+    REQUIRE_THROWS(sn.createFolder(" / "));
+    sn.saveMany(Json::array({snippetDoc("a", "a", "Ops/Disk"), snippetDoc("b", "b", "Ops"), snippetDoc("c", "c", "Opsx")}));
+    REQUIRE(sn.folders() == std::vector<std::string>{"Empty", "Ops", "Ops/Disk", "Opsx"});
+
+    sn.renameFolder("Ops", "Admin/Ops");
+    Json list = sn.listJson();
+    REQUIRE((*findSnippet(list, "a"))["folder"] == "Admin/Ops/Disk");
+    REQUIRE((*findSnippet(list, "b"))["folder"] == "Admin/Ops");
+    REQUIRE((*findSnippet(list, "c"))["folder"] == "Opsx");
+    REQUIRE_THROWS(sn.renameFolder("Admin", "Admin/Inner"));  // into itself
+    REQUIRE_THROWS(sn.renameFolder("", "x"));
+
+    sn.deleteFolder("Admin/Ops", false);  // contents move up
+    list = sn.listJson();
+    REQUIRE((*findSnippet(list, "a"))["folder"] == "Admin/Disk");
+    REQUIRE((*findSnippet(list, "b"))["folder"] == "Admin");
+    sn.deleteFolder("Admin", true);
+    list = sn.listJson();
+    REQUIRE(findSnippet(list, "a") == nullptr);
+    REQUIRE(findSnippet(list, "b") == nullptr);
+    REQUIRE(list["folders"] == Json::array({"Empty", "Opsx"}));
+}
+
+TEST_CASE("snippets: session tags follow session deletes and folder renames / deletes", "[store][snippets]") {
+    test::TempDir tmp;
+    Store store(tmp.path());
+    store.load();
+    Json s1 = sessionDoc("s1", "Prod/EU");
+    s1["id"] = "s1";
+    Json s2 = sessionDoc("s2", "Prod");
+    s2["id"] = "s2";
+    store.saveSessions(Json::array({s1, s2}));
+    Json tagged = snippetDoc("t", "tagged");
+    tagged["sessionIds"] = Json::array({"s1", "s2"});
+    tagged["sessionFolders"] = Json::array({"Prod", "Prod/EU", "Production"});
+    store.snippets().save(tagged);
+    int changes = 0;
+    store.snippets().onChanged = [&] { ++changes; };
+    auto tags = [&] { return *findSnippet(store.snippets().listJson(), "t"); };
+
+    store.renameFolder("Prod", "Live");
+    REQUIRE(tags()["sessionFolders"] == Json::array({"Live", "Live/EU", "Production"}));
+    REQUIRE(changes == 1);
+
+    store.deleteSessions({"s2"});
+    REQUIRE(tags()["sessionIds"] == Json::array({"s1"}));
+
+    // Keeping contents: the folder's own tag goes, its subfolder's tag moves up with it.
+    store.deleteFolder("Live", false);
+    REQUIRE(tags()["sessionFolders"] == Json::array({"EU", "Production"}));
+    REQUIRE(tags()["sessionIds"] == Json::array({"s1"}));
+
+    // Deleting the folder with its sessions drops both kinds of tag.
+    store.deleteFolder("EU", true);
+    REQUIRE(tags()["sessionFolders"] == Json::array({"Production"}));
+    REQUIRE(tags()["sessionIds"] == Json::array());
+    const int before = changes;
+    store.deleteSessions({"unknown"});
+    store.renameFolder("Other", "Else");
+    REQUIRE(changes == before);  // no tag touched: no write, no event
+}
+
+TEST_CASE("snippets: export and import (new ids, renamed, skipped, unknown sessions dropped)", "[store][snippets]") {
+    test::TempDir tmp;
+    Store store(tmp.path());
+    store.load();
+    Snippets& sn = store.snippets();
+    Json a = snippetDoc("a", "Disk", "Ops", "df -h");
+    a["sessionIds"] = Json::array({"here", "elsewhere"});
+    a["sessionFolders"] = Json::array({"Prod"});
+    sn.saveMany(Json::array({a, snippetDoc("b", "Load", "Ops", "uptime")}));
+    sn.createFolder("Empty");
+
+    Json all = sn.exportDocument({});
+    REQUIRE(all["format"] == "sshtermaq-snippets");
+    REQUIRE(all["snippets"].size() == 2);
+    REQUIRE(all["folders"] == Json::array({"Empty", "Ops"}));
+    Json one = sn.exportDocument({"b"});
+    REQUIRE(one["snippets"].size() == 1);
+    REQUIRE(one["folders"] == Json::array({"Ops"}));
+
+    // Into a fresh store: everything added with new ids; the unknown session id dropped, the folder tag kept.
+    test::TempDir other;
+    Store target(other.path());
+    target.load();
+    auto r = target.snippets().importDocument(all, {"here"});
+    REQUIRE(r.added == 2);
+    REQUIRE(r.renamed == 0);
+    Json list = target.snippets().listJson();
+    REQUIRE(findSnippet(list, "a") == nullptr);
+    REQUIRE(list["folders"] == Json::array({"Empty", "Ops"}));
+    for (const auto& s : list["snippets"])
+        if (s["name"] == "Disk") {
+            REQUIRE(s["sessionIds"] == Json::array({"here"}));
+            REQUIRE(s["sessionFolders"] == Json::array({"Prod"}));
+        }
+
+    // Again: identical ones are skipped; a changed text under a taken name is added as "<name> (2)".
+    all["snippets"][1]["text"] = "uptime -p";
+    r = target.snippets().importDocument(all, {});
+    REQUIRE(r.added == 1);
+    REQUIRE(r.skipped == 1);
+    REQUIRE(r.renamed == 1);
+    bool renamed = false;
+    list = target.snippets().listJson();
+    for (const auto& s : list["snippets"]) renamed = renamed || s["name"] == "Load (2)";
+    REQUIRE(renamed);
+
+    REQUIRE_THROWS_AS(target.snippets().importDocument(Json{{"format", "sshtermaq-sessions"}, {"sessions", Json::array()}}, {}),
+                      std::runtime_error);
+}

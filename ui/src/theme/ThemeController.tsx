@@ -4,6 +4,7 @@
  *
  * Also exposes hooks other components use to resolve colours reactively:
  *   useSystemDark()            Windows "dark mode" preference (live)
+ *   useBackdropSupport()       whether the window can show Mica / Acrylic
  *   useAppTheme()              resolved AppTheme
  *   useTerminalScheme(session) resolved terminal scheme for a session (or the global default)
  */
@@ -14,14 +15,6 @@ import { useSettings } from '@/store/data';
 import type { AppTheme, ColorScheme, SessionConfig } from '@shared/types';
 import { applyAppTheme } from './applyTheme';
 import { resolveAppTheme, resolveTerminalScheme } from './resolve';
-
-/**
- * Mica / Acrylic window backdrops (Windows 11, settings.appearance.backgroundMaterial). Off since 1.1.0: with a
- * backdrop, Windows also draws its own caption buttons under the app's (doubled), and the backdrop follows Windows'
- * light/dark mode instead of the app's theme. Fixing that is planned for 1.2.0 (docs/notes/v1.2.0.md). While off, a
- * saved value is kept but not applied, and the setting is not shown.
- */
-export const BACKDROPS_ENABLED = false;
 
 interface SystemThemeState {
   dark: boolean;
@@ -40,6 +33,16 @@ export const useSystemThemeStore = create<SystemThemeState>(() => ({ dark: initi
 
 export function useSystemDark(): boolean {
   return useSystemThemeStore((s) => s.dark);
+}
+
+/**
+ * Mica / Acrylic need Windows 11 22H2 (AppInfo.backgroundMaterials). True until the host has answered, so a window with
+ * a backdrop doesn't start solid; elsewhere a saved value is kept but not applied.
+ */
+const useBackdropStore = create<{ supported: boolean }>(() => ({ supported: true }));
+
+export function useBackdropSupport(): boolean {
+  return useBackdropStore((s) => s.supported);
 }
 
 export function useAppTheme(): AppTheme {
@@ -67,6 +70,10 @@ function initSystemTheme(): void {
     })
     .catch(() => undefined);
   api.app.onSystemThemeChanged((dark) => useSystemThemeStore.setState({ dark: !!dark, known: true }));
+  api.app
+    .info()
+    .then((info) => useBackdropStore.setState({ supported: info.backgroundMaterials === true }))
+    .catch(() => undefined);
 }
 
 export function ThemeController(): null {
@@ -80,8 +87,9 @@ export function ThemeController(): null {
   useEffect(() => initSystemTheme(), []);
 
   // In a plain browser (mock) there is no translucent window behind the page, so materials are only
-  // rendered inside the native host. Off for now (BACKDROPS_ENABLED).
-  const material = BACKDROPS_ENABLED && isNativeHost() ? appearance.backgroundMaterial : 'none';
+  // rendered inside the native host.
+  const backdrops = useBackdropSupport();
+  const material = backdrops && isNativeHost() ? appearance.backgroundMaterial : 'none';
 
   useEffect(() => {
     applyAppTheme(theme, appearance.accentColor || undefined, material);
@@ -97,7 +105,7 @@ export function ThemeController(): null {
 
   useEffect(() => {
     if (!loaded) return;
-    api.app.setBackgroundMaterial(BACKDROPS_ENABLED ? appearance.backgroundMaterial : 'none');
+    api.app.setBackgroundMaterial(appearance.backgroundMaterial);
   }, [loaded, appearance.backgroundMaterial]);
 
   useEffect(() => {

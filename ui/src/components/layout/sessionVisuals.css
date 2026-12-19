@@ -69,3 +69,24 @@ mark.hl {
   color: var(--text-muted);
   line-height: 1.5;
 }
+
+/* Terminals that run as administrator: tab, pane header, status bar. */
+.admin-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--warning);
+}
+.admin-badge--text {
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warning) 22%, transparent);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 600;
+}
+.admin-badge--text svg {
+  color: var(--warning);
+}

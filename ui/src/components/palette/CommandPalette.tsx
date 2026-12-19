@@ -1,24 +1,27 @@
 /**
- * Command palette (Ctrl+Shift+P): fuzzy search over saved sessions and commands.
- * Prefix ">" = commands only, "@" = sessions only.
+ * Command palette (Ctrl+Shift+P): fuzzy search over saved sessions, commands and snippets ("Snippet: <name>", run in
+ * the active pane). Prefix ">" = commands (and snippets) only, "@" = sessions only.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Server, TerminalSquare } from 'lucide-react';
+import { Server, SquareChevronRight, TerminalSquare } from 'lucide-react';
 import { connectSavedSession, openLocalTerminal } from '@/commands/actions';
 import { COMMANDS, recentCommands, runCommand } from '@/commands/commands';
 import { shortcutLabel } from '@/commands/keybindings';
 import { cx, Kbd } from '@/components/ui';
-import { useSessions } from '@/store/data';
+import { runSnippet } from '@/components/snippets/runSnippet';
+import { useSessions, useSnippets } from '@/store/data';
+import { canRunAsAdmin, useAdminTerminals } from '@/store/adminTerminals';
 import { useShells } from '@/store/shells';
 import { useUi } from '@/store/ui';
+import { focusTerminalIfFree } from '@/terminal/terminalFocus';
 import { sessionLabel } from '@shared/defaults';
 import type { CommandId } from '@shared/types';
 import './palette.css';
 
 interface Item {
   key: string;
-  kind: 'session' | 'command';
+  kind: 'session' | 'command' | 'snippet';
   label: string;
   detail: string;
   shortcut?: string;
@@ -72,6 +75,9 @@ function Highlight({ text, match }: { text: string; match: number[] }) {
 export function CommandPalette() {
   const open = useUi((s) => s.paletteOpen);
   const mode = useUi((s) => s.paletteMode);
+  // However it closes, the terminal gets the keyboard. This comes before the chosen command runs, so a dialog or a
+  // text field which that opens takes the keyboard from the terminal, and gives it back.
+  useEffect(() => (open ? focusTerminalIfFree : undefined), [open]);
   if (!open) return null;
   return <PaletteInner initialMode={mode} />;
 }
@@ -79,6 +85,8 @@ export function CommandPalette() {
 function PaletteInner({ initialMode }: { initialMode: 'all' | 'sessions' | 'commands' }) {
   const sessions = useSessions((s) => s.sessions);
   const shells = useShells((s) => s.shells);
+  const adminMode = useAdminTerminals((s) => s.mode);
+  const snippets = useSnippets((s) => s.snippets);
   const [query, setQuery] = useState(initialMode === 'commands' ? '>' : initialMode === 'sessions' ? '@' : '');
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -143,24 +151,43 @@ function PaletteInner({ initialMode }: { initialMode: 'all' | 'sessions' | 'comm
     }
     if (showCommands) {
       // One entry per installed shell: "Tab: New local terminal: Git Bash".
-      for (const sh of shells ?? []) {
-        const label = `Tab: New local terminal: ${sh.name}`;
+      const local = (shells ?? []).map((sh) => ({ sh, admin: false }));
+      if (adminMode === 'prompt') local.push(...local.filter(({ sh }) => canRunAsAdmin(sh)).map(({ sh }) => ({ sh, admin: true })));
+      for (const { sh, admin } of local) {
+        const label = `Tab: New local terminal${admin ? ' as administrator' : ''}: ${sh.name}`;
         const m = fuzzy(q, label);
         if (!m) continue;
         out.push({
-          key: 'l:' + sh.id,
+          key: `l:${admin ? 'admin:' : ''}${sh.id}`,
           kind: 'command',
           label,
           detail: '',
-          run: () => void openLocalTerminal(sh),
+          run: () => void openLocalTerminal(sh, 'tab', admin),
           score: m.score,
           match: m.match
         });
       }
     }
+    if (showCommands) {
+      for (const s of snippets) {
+        const label = `Snippet: ${s.name}`;
+        const detail = [s.folder, s.text.split(/\r?\n/).find((l) => l.trim())?.trim() ?? ''].filter(Boolean).join(' · ');
+        const m = fuzzy(q, label) ?? (q ? fuzzy(q, `${label} ${detail}`) : null);
+        if (!m) continue;
+        out.push({
+          key: 'n:' + s.id,
+          kind: 'snippet',
+          label,
+          detail,
+          run: () => void runSnippet(s),
+          score: m.score,
+          match: m.match.filter((i) => i < label.length)
+        });
+      }
+    }
     out.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
     return out.slice(0, 200);
-  }, [query, sessions, shells]);
+  }, [query, sessions, shells, snippets]);
 
   useEffect(() => setIndex(0), [query]);
   useEffect(() => {
@@ -175,12 +202,19 @@ function PaletteInner({ initialMode }: { initialMode: 'all' | 'sessions' | 'comm
   };
 
   return createPortal(
-    <div className="palette-overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div
+      className="palette-overlay"
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();   // the click itself would take the keyboard from the terminal again
+        close();
+      }}
+    >
       <div className="palette" role="dialog" aria-label="Command palette">
         <input
           ref={inputRef}
           className="palette__input"
-          placeholder="Search sessions and commands  ( > commands  ·  @ sessions )"
+          placeholder="Search sessions, commands and snippets  ( > commands  ·  @ sessions )"
           value={query}
           spellCheck={false}
           onChange={(e) => setQuery(e.target.value)}
@@ -218,7 +252,7 @@ function PaletteInner({ initialMode }: { initialMode: 'all' | 'sessions' | 'comm
               onMouseMove={() => i !== index && setIndex(i)}
               onClick={() => choose(it)}
             >
-              <span className="palette__icon">{it.kind === 'session' ? <Server size={14} /> : <TerminalSquare size={14} />}</span>
+              <span className="palette__icon">{it.kind === 'session' ? <Server size={14} /> : it.kind === 'snippet' ? <SquareChevronRight size={14} /> : <TerminalSquare size={14} />}</span>
               <span className="palette__label">
                 <Highlight text={it.label} match={it.match} />
               </span>

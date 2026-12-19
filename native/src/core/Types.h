@@ -192,12 +192,14 @@ struct SshOptions {
     bool localPortsAcceptAll = false;
     bool remotePortsAcceptAll = false;
     std::string sftpStartPath;
+    /** SFTP opened from a terminal starts in the folder its shell is in, when the server can tell (sftp/ShellFolder.h). */
+    bool sftpFollowShell = true;
     FileProtocol fileProtocol = FileProtocol::Auto;
     std::string localStartPath;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SshOptions, remoteCommand, noShell, allocatePty, compression, kex, ciphers,
                                                 hostKeyAlgorithms, macs, allowSha1Rsa, auth, x11, tunnels, localPortsAcceptAll,
-                                                remotePortsAcceptAll, sftpStartPath, fileProtocol, localStartPath)
+                                                remotePortsAcceptAll, sftpStartPath, sftpFollowShell, fileProtocol, localStartPath)
 
 struct TelnetOptions {
     bool passive = false;
@@ -228,8 +230,10 @@ struct LocalOptions {
     std::string command;
     /** The folder it starts in; "" = the home folder. A leading "~" is the home folder too. */
     std::string startDir;
+    /** Run it as administrator (Windows: after the administrator prompt; platform/sys/Pty.h, Options::elevated). */
+    bool elevated = false;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LocalOptions, command, startDir)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LocalOptions, command, startDir, elevated)
 
 /** How an S3 session signs in (native/src/s3/Credentials.h). */
 struct S3AuthOptions {
@@ -570,8 +574,10 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(RemoteCapabilities, resume, prec
 struct SftpOpenOptions {
     FileProtocol fileProtocol = FileProtocol::Auto;
     int parallelTransfers = 2;
+    /** Files of one folder transfer under way at once (1-8). */
+    int filesAtOnce = 4;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SftpOpenOptions, fileProtocol, parallelTransfers)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SftpOpenOptions, fileProtocol, parallelTransfers, filesAtOnce)
 
 struct TransferProgress {
     std::string transferId;

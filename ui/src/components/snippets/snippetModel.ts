@@ -1,0 +1,230 @@
+/**
+ * Snippets model (pure; unit-tested): placeholders, the text a run sends, which panes it reaches and why it can't
+ * run, session tags, the password warning, and the snippets tree of the sidebar's Snippets list.
+ */
+import { normalizeFolder, sessionLabel } from '@shared/defaults';
+import type { Snippet } from '@shared/types';
+import type { PaneState, TabState } from '@/store/workspace';
+import { paneIdsOf } from '@/store/workspace';
+
+/* -------------------------------------------------------------------------- */
+/* Placeholders                                                                */
+/* -------------------------------------------------------------------------- */
+
+/** {{host}} {{user}} {{port}} {{session}}: filled from the pane's session. */
+export const BUILTIN_PLACEHOLDERS = ['host', 'user', 'port', 'session'] as const;
+export type BuiltinPlaceholder = (typeof BUILTIN_PLACEHOLDERS)[number];
+
+/** A value asked for when the snippet runs: {{?Name}} or {{?Name:default}}. */
+export interface SnippetParam {
+  name: string;
+  defaultValue: string;
+}
+
+/**
+ * `{{ name }}`, `{{?Name}}`, `{{?Name:default}}`. Group 1: '?' for an asked value; 2: the name (no braces or colon);
+ * 3: the default (after the first colon; may hold colons). Spaces around the name are allowed.
+ */
+const PLACEHOLDER = /\{\{\s*(\?)?\s*([^{}:]*?)\s*(?::([^{}]*))?\}\}/g;
+
+const isBuiltin = (name: string): name is BuiltinPlaceholder => (BUILTIN_PLACEHOLDERS as readonly string[]).includes(name.toLowerCase());
+
+/** The asked values of a text, once each (first default wins), in order of appearance. */
+export function snippetParams(text: string): SnippetParam[] {
+  const out: SnippetParam[] = [];
+  for (const m of text.matchAll(PLACEHOLDER)) {
+    const [, ask, name, def] = m;
+    if (!ask || !name) continue;
+    const existing = out.find((p) => p.name === name);
+    const value = def?.trim() ?? '';
+    if (!existing) out.push({ name, defaultValue: value });
+    else if (!existing.defaultValue && value) existing.defaultValue = value;
+  }
+  return out;
+}
+
+export type PlaceholderContext = Record<BuiltinPlaceholder, string>;
+
+/** {{host}} etc. for a pane's session (empty where the session has none, e.g. a local terminal's host). */
+export function placeholderContext(pane: Pick<PaneState, 'session'>): PlaceholderContext {
+  const s = pane.session;
+  const network = s.protocol !== 'local' && s.protocol !== 'serial';
+  return {
+    host: network ? s.host : '',
+    user: s.username,
+    port: network && s.port ? String(s.port) : '',
+    session: sessionLabel(s)
+  };
+}
+
+/**
+ * The text with placeholders filled; an unknown {{…}} (not a built-in, not asked) stays as written. A built-in may
+ * carry a default for sessions without that value: {{user:root}}.
+ */
+export function fillSnippet(text: string, ctx: PlaceholderContext, values: Record<string, string>): string {
+  return text.replace(PLACEHOLDER, (whole, ask: string | undefined, name: string, def: string | undefined) => {
+    if (ask) return name ? (values[name] ?? def?.trim() ?? '') : whole;
+    return isBuiltin(name) ? ctx[name.toLowerCase() as BuiltinPlaceholder] || (def?.trim() ?? '') : whole;
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* What a run sends                                                            */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The writes of a run, in order. Lines end with Enter (\r, as the keyboard sends it); the last one only when `enter`.
+ * Trailing empty lines are dropped. Without a pause the whole text is one write; with one, one write per line.
+ */
+export function snippetChunks(text: string, enter: boolean, pause: boolean): string[] {
+  const body = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  if (!body) return enter ? ['\r'] : [];
+  const lines = body.split('\n');
+  if (!pause) return [lines.join('\r') + (enter ? '\r' : '')];
+  return lines.map((l, i) => l + (i < lines.length - 1 || enter ? '\r' : ''));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Where a run goes                                                            */
+/* -------------------------------------------------------------------------- */
+
+/** Why a snippet can't run in this pane (the tooltip of a greyed-out snippet); null when it can. */
+export function runBlocker(pane: PaneState | undefined): string | null {
+  if (!pane) return 'Open a terminal tab to run snippets';
+  if (pane.kind === 'files') return 'A file manager tab has no terminal';
+  if (pane.deferStart) return 'This local terminal has not started: press Enter in it first';
+  switch (pane.status) {
+    case 'connected':
+      return null;
+    case 'connecting':
+    case 'authenticating':
+      return 'The terminal is still connecting';
+    default:
+      return 'The terminal is not connected';
+  }
+}
+
+/**
+ * The panes a run writes to: the pane (every connected terminal pane of its tab when the tab broadcasts, as typing
+ * does), or with `allPanes` every connected terminal pane of the tab once.
+ */
+export function runTargets(pane: PaneState, tab: TabState | undefined, panes: Record<string, PaneState>, allPanes: boolean): PaneState[] {
+  if (!tab || (!allPanes && !tab.broadcast)) return [pane];
+  return paneIdsOf(tab.layout)
+    .map((id) => panes[id])
+    .filter((p): p is PaneState => !!p && p.kind === 'terminal' && p.status === 'connected' && !p.deferStart);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Session tags                                                                */
+/* -------------------------------------------------------------------------- */
+
+export const isTagged = (s: Snippet) => s.sessionIds.length > 0 || s.sessionFolders.length > 0;
+
+/** Tagged for this saved session: its id, or a folder it is in (subfolders included). */
+export function taggedFor(s: Snippet, sessionId: string | null | undefined, sessionFolder: string | undefined): boolean {
+  if (!sessionId) return false;
+  if (s.sessionIds.includes(sessionId)) return true;
+  const folder = normalizeFolder(sessionFolder);
+  return !!folder && s.sessionFolders.some((f) => folder === f || folder.startsWith(f + '/'));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Secrets                                                                     */
+/* -------------------------------------------------------------------------- */
+
+const SECRET_PATTERNS = [
+  /\b(password|passwd|pwd|pass|secret|token|api[_-]?key)\s*[=:]\s*\S/i,
+  /--(password|passwd|pass|secret|token)(=|\s+)[^\s-]/i,
+  /\b(mysql|mariadb|mysqldump|mysqladmin)\b[^\n]*\s-p[^\s{]/,
+  /\bsshpass\s+-p\s*\S/,
+  /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i
+];
+
+/** True when the text looks like it holds a password (asked placeholders don't count). */
+export function looksLikeSecret(text: string): boolean {
+  const plain = text.replace(PLACEHOLDER, (whole, ask: string | undefined) => (ask ? '' : whole));
+  return SECRET_PATTERNS.some((re) => re.test(plain));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tree                                                                        */
+/* -------------------------------------------------------------------------- */
+
+export interface SnippetFolderNode {
+  path: string;
+  name: string;
+  folders: SnippetFolderNode[];
+  snippets: Snippet[];
+  /** Snippets in this folder and below (after filtering). */
+  count: number;
+}
+
+export type SnippetRow =
+  | { kind: 'folder'; key: string; depth: number; folder: SnippetFolderNode; expanded: boolean }
+  | { kind: 'snippet'; key: string; depth: number; snippet: Snippet };
+
+export const snippetFolderKey = (path: string) => `f:${path}`;
+export const snippetKey = (id: string) => `n:${id}`;
+
+/** Every search token appears in the name, text, note or folder. */
+export function snippetMatches(s: Snippet, tokens: string[]): boolean {
+  if (!tokens.length) return true;
+  const h = [s.name, s.text, s.note, s.folder].join('\n').toLowerCase();
+  return tokens.every((t) => h.includes(t));
+}
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/**
+ * The tree of folders and snippets. `include` filters snippets (the "This session" filter); while filtering or
+ * searching, folders without matching snippets are left out.
+ */
+export function buildSnippetTree(snippets: Snippet[], folders: string[], tokens: string[], include?: (s: Snippet) => boolean): SnippetFolderNode {
+  const root: SnippetFolderNode = { path: '', name: '', folders: [], snippets: [], count: 0 };
+  const byPath = new Map<string, SnippetFolderNode>([['', root]]);
+  const ensure = (path: string): SnippetFolderNode => {
+    const p = normalizeFolder(path);
+    const existing = byPath.get(p);
+    if (existing) return existing;
+    const idx = p.lastIndexOf('/');
+    const parent = ensure(idx >= 0 ? p.slice(0, idx) : '');
+    const node: SnippetFolderNode = { path: p, name: idx >= 0 ? p.slice(idx + 1) : p, folders: [], snippets: [], count: 0 };
+    parent.folders.push(node);
+    byPath.set(p, node);
+    return node;
+  };
+  if (!tokens.length && !include) folders.forEach((f) => ensure(f));
+  for (const s of snippets) if (snippetMatches(s, tokens) && (!include || include(s))) ensure(s.folder).snippets.push(s);
+  const finalize = (n: SnippetFolderNode): number => {
+    n.folders.sort((a, b) => collator.compare(a.name, b.name));
+    n.snippets.sort((a, b) => collator.compare(a.name, b.name));
+    n.count = n.snippets.length + n.folders.reduce((acc, f) => acc + finalize(f), 0);
+    return n.count;
+  };
+  finalize(root);
+  return root;
+}
+
+/** Visible rows in display order; `forceExpand` (searching, filtering) ignores collapsed folders. */
+export function flattenSnippetTree(root: SnippetFolderNode, collapsed: ReadonlySet<string>, forceExpand = false): SnippetRow[] {
+  const rows: SnippetRow[] = [];
+  const walk = (n: SnippetFolderNode, depth: number) => {
+    for (const f of n.folders) {
+      const expanded = forceExpand || !collapsed.has(f.path);
+      rows.push({ kind: 'folder', key: snippetFolderKey(f.path), depth, folder: f, expanded });
+      if (expanded) walk(f, depth + 1);
+    }
+    for (const s of n.snippets) rows.push({ kind: 'snippet', key: snippetKey(s.id), depth, snippet: s });
+  };
+  walk(root, 0);
+  return rows;
+}
+
+/** A name not taken in the folder: "Name", else "Name (2)", "Name (3)"… */
+export function freeSnippetName(snippets: Snippet[], folder: string, name: string, exceptId?: string): string {
+  const taken = new Set(snippets.filter((s) => s.folder === folder && s.id !== exceptId).map((s) => s.name.toLowerCase()));
+  let n = name;
+  for (let i = 2; taken.has(n.toLowerCase()); i++) n = `${name} (${i})`;
+  return n;
+}

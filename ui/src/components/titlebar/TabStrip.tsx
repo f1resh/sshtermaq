@@ -16,6 +16,7 @@ import {
   Radio,
   RotateCw,
   Rows2,
+  ShieldAlert,
   X,
   Zap,
   SquarePlus,
@@ -28,13 +29,14 @@ import { runCommand } from '@/commands/commands';
 import { shortcutLabel } from '@/commands/keybindings';
 import { closeOtherTabs, closeTab, closeTabsToRight, connectSavedSession, focusTabPane, newSessionDraft, openLocalTerminal } from '@/commands/actions';
 import { useSessions, useSettings } from '@/store/data';
+import { canRunAsAdmin, runsAsAdmin, useAdminTerminals } from '@/store/adminTerminals';
 import { pickDefaultShell, useShells } from '@/store/shells';
 import { useUi } from '@/store/ui';
 import { paneIdsOf, tabTitle, useWorkspace } from '@/store/workspace';
 import { connOfFilesPane } from '@/components/files/filesConn';
 import { sessionLabel } from '@shared/defaults';
 import type { SessionConfig } from '@shared/types';
-import { COLOR_SWATCHES, ProtocolIcon, STATUS_LABELS, StatusDot, Swatch, sessionSubtitle } from '@/components/layout/sessionVisuals';
+import { AdminBadge, COLOR_SWATCHES, ProtocolIcon, STATUS_LABELS, StatusDot, Swatch, sessionSubtitle } from '@/components/layout/sessionVisuals';
 
 export const TAB_MIME = 'application/x-sshtermaq-tab';
 export const SESSION_MIME = 'application/x-sshtermaq-session';
@@ -121,7 +123,19 @@ export function localTerminalItems(): MenuItem[] {
         shortcut: s === def ? shortcutLabel('tab.newLocal') : undefined,
         onClick: () => void openLocalTerminal(s)
       })
-    )
+    ),
+    // Windows; when the app itself runs as administrator, the items above already do this.
+    ...(useAdminTerminals.getState().mode === 'prompt'
+      ? [
+          {
+            label: 'As administrator',
+            icon: <ShieldAlert size={14} />,
+            submenu: ordered
+              .filter(canRunAsAdmin)
+              .map((s): MenuItem => ({ label: s.name, icon: <SquareTerminal size={14} />, onClick: () => void openLocalTerminal(s, 'tab', true) }))
+          }
+        ]
+      : [])
   ];
 }
 
@@ -180,6 +194,7 @@ function TabItem({
   onDragEndTab: () => void;
 }) {
   const titleMode = useSettings((s) => s.settings.appearance.tabTitle);
+  const adminMode = useAdminTerminals((s) => s.mode);
   const info = useWorkspace(
     useShallow((s) => {
       const tab = s.tabs.find((t) => t.id === tabId);
@@ -198,6 +213,7 @@ function TabItem({
         message: pane?.statusMessage ?? '',
         activity: panes.some((p) => p.hasActivity),
         bell: panes.some((p) => p.bell),
+        admin: panes.some((p) => runsAsAdmin(p.session, adminMode)),
         paneCount: panes.length
       };
     })
@@ -209,7 +225,7 @@ function TabItem({
     if (info.active) ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [info.active]);
 
-  const tooltip = [info.title, info.subtitle !== info.title ? info.subtitle : '', STATUS_LABELS[info.status] + (info.message ? ` — ${info.message}` : '')]
+  const tooltip = [info.title, info.subtitle !== info.title ? info.subtitle : '', STATUS_LABELS[info.status] + (info.message ? ` — ${info.message}` : ''), info.admin ? 'Administrator' : '']
     .filter(Boolean)
     .join('\n');
 
@@ -266,6 +282,7 @@ function TabItem({
         {info.files ? <FolderOpen size={14} strokeWidth={1.75} aria-hidden /> : <ProtocolIcon protocol={info.protocol} size={14} />}
         <StatusDot status={info.status} className="tab__status" />
       </span>
+      {info.admin && <AdminBadge className="tab__badge" />}
       {renaming ? <RenameInput tabId={tabId} initial={info.title} /> : <span className="tab__title">{info.title}</span>}
       {info.broadcast && <Radio size={12} className="tab__badge tab__badge--broadcast" aria-label="Broadcasting input" />}
       {info.bell ? (

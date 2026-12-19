@@ -47,6 +47,7 @@ import type {
   ImportPreview,
   ImportRequest,
   ImportResult,
+  PuttyExportResult,
   KeygenRequest,
   KeygenResult,
   KeyInfo,
@@ -62,6 +63,10 @@ import type {
   SftpEntry,
   SftpOpenOptions,
   SftpOpenResult,
+  ShellFolderResult,
+  Snippet,
+  SnippetImportResult,
+  SnippetList,
   SpecialCommandDef,
   SyncItem,
   SyncRequest,
@@ -89,6 +94,26 @@ export interface Api {
     /** deleteSessions=false moves contained sessions to the parent folder. */
     deleteFolder(path: string, deleteSessions: boolean): Promise<void>;
     /** Fired after any change to sessions or folders (from any source). */
+    onChanged(cb: () => void): Unsubscribe;
+  };
+  snippets: {
+    /** All snippets and the folders of the snippets tree. */
+    list(): Promise<SnippetList>;
+    /** Insert or update (by id; a new id when empty). Returns the stored, normalized snippet. */
+    save(snippet: Snippet): Promise<Snippet>;
+    /** Bulk insert / update (moves between folders). */
+    saveMany(snippets: Snippet[]): Promise<void>;
+    delete(ids: string[]): Promise<void>;
+    createFolder(path: string): Promise<void>;
+    /** Renames a folder and re-parents its snippets and subfolders. */
+    renameFolder(oldPath: string, newPath: string): Promise<void>;
+    /** deleteSnippets=false moves its snippets and subfolders up one level. */
+    deleteFolder(path: string, deleteSnippets: boolean): Promise<void>;
+    /** Writes the snippets (all when ids is empty) to a JSON file: a save dialog unless path. Null when cancelled. */
+    exportFile(ids: string[], path?: string): Promise<{ path: string; count: number } | null>;
+    /** Adds the snippets of an exported file (new ids): an open dialog unless path. Null when cancelled. */
+    importFile(path?: string): Promise<SnippetImportResult | null>;
+    /** Fired after any change to snippets or their folders (also session tags following session changes). */
     onChanged(cb: () => void): Unsubscribe;
   };
   credentials: {
@@ -138,8 +163,9 @@ export interface Api {
     /** Our own JSON backup format. Dialog when path omitted; null when cancelled. */
     parseJsonFile(path?: string): Promise<ImportPreview | null>;
     apply(req: ImportRequest): Promise<ImportResult>;
+    /** Shows a save dialog; null when cancelled. Fails when none of the sessions can be exported. */
+    exportPuttyRegFile(sessionIds: string[]): Promise<PuttyExportResult | null>;
     /** Shows a save dialog. Returns the written path or null when cancelled. */
-    exportPuttyRegFile(sessionIds: string[]): Promise<string | null>;
     exportJsonFile(sessionIds: string[]): Promise<string | null>;
   };
   /**
@@ -148,6 +174,12 @@ export interface Api {
    */
   sftp: {
     open(connId: string, opts?: SftpOpenOptions): Promise<SftpOpenResult>;
+    /**
+     * The folder the shell of SSH connection connId is in, asked of the server (one short exec on that connection;
+     * answers within about 2 s). A reason instead when it can't be known for sure: a program in front of the shell,
+     * a server that can't tell. Noted in the connection's event log.
+     */
+    shellFolder(connId: string): Promise<ShellFolderResult>;
     list(sftpId: string, path: string): Promise<SftpEntry[]>;
     /** null when the path does not exist. Follows symlinks. */
     stat(sftpId: string, path: string): Promise<SftpEntry | null>;
@@ -393,6 +425,18 @@ export const API_SCHEMA = {
     deleteFolder: 'invoke',
     onChanged: 'event'
   },
+  snippets: {
+    list: 'invoke',
+    save: 'invoke',
+    saveMany: 'invoke',
+    delete: 'invoke',
+    createFolder: 'invoke',
+    renameFolder: 'invoke',
+    deleteFolder: 'invoke',
+    exportFile: 'invoke',
+    importFile: 'invoke',
+    onChanged: 'event'
+  },
   credentials: {
     hasPassword: 'invoke',
     setPassword: 'invoke',
@@ -437,6 +481,7 @@ export const API_SCHEMA = {
   },
   sftp: {
     open: 'invoke',
+    shellFolder: 'invoke',
     list: 'invoke',
     stat: 'invoke',
     realpath: 'invoke',

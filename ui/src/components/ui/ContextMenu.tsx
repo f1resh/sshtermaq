@@ -35,7 +35,26 @@ const useMenu = create<MenuState>((set) => ({
   close: () => set({ menu: null })
 }));
 
+/** Where the keyboard was when the menu opened. */
+let focusBefore: Element | null = null;
+const closedListeners = new Set<() => void>();
+
+/** `cb` runs after a menu closed and its item ran (dialogs and text fields it opens are there by then). */
+export function onContextMenuClosed(cb: () => void): () => void {
+  closedListeners.add(cb);
+  return () => void closedListeners.delete(cb);
+}
+
+/** Gives the keyboard back, unless the item moved it. Not to a tab: a right-click put it there, not the user. */
+function restoreFocus(): void {
+  const before = focusBefore;
+  focusBefore = null;
+  if (document.activeElement && document.activeElement !== document.body) return;
+  if (before instanceof HTMLElement && before.isConnected && !before.closest('[role="tab"]')) before.focus();
+}
+
 export function showContextMenu(x: number, y: number, items: MenuItem[]): void {
+  if (!useMenu.getState().menu) focusBefore = document.activeElement;
   useMenu.getState().open(x, y, items);
 }
 
@@ -171,6 +190,9 @@ export function ContextMenuHost() {
       window.removeEventListener('mousedown', onDown, true);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('resize', onBlur);
+      if (useMenu.getState().menu) return;   // replaced by another menu
+      restoreFocus();
+      setTimeout(() => closedListeners.forEach((cb) => cb()), 0);
     };
   }, [menu, close]);
 

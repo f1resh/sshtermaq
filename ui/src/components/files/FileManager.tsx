@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Eye, EyeOff, FilePen, FolderSync, Link2, Loader2, Plug, RotateCcw, Search, SquareTerminal, X } from 'lucide-react';
+import { Eye, EyeOff, FilePen, FolderSync, Link2, Loader2, LocateFixed, Plug, RotateCcw, Search, SquareTerminal, X } from 'lucide-react';
 import { api } from '@/bridge/api';
 import { connectSession } from '@/commands/actions';
 import { Button, IconButton, Select, cx, showContextMenu, toast, type MenuItem } from '@/components/ui';
@@ -29,6 +29,7 @@ import { local, nameError, remote, type Crumb, type FileItem, type Side } from '
 import { listShortcut } from './listKeys';
 import { s3Uri } from './s3Uri';
 import { localSource, remoteSource } from './sources';
+import { chooseStartFolder, defaultRemoteFolder, followsShell, goToTerminalFolder, terminalFolder } from './startFolder';
 import { SyncDialog } from './SyncDialog';
 import { TransferQueue } from './TransferQueue';
 import './files.css';
@@ -77,6 +78,7 @@ export function FileManager({ paneId, visible }: { paneId: string; visible: bool
     null | { type: 'sync' } | { type: 'find' } | { type: 'chmod'; item: FileItem } | { type: 'link'; item: FileItem }
   >(null);
   const [dragging, setDragging] = useState<Side | null>(null);
+  const [probing, setProbing] = useState(false);
   const serverDrag = useRef<FileItem[] | null>(null);  // server items being dragged in the page
 
   const session = pane?.session;
@@ -102,7 +104,7 @@ export function FileManager({ paneId, visible }: { paneId: string; visible: bool
     let id: string | null = null;
     setSftpError('');
     api.sftp
-      .open(conn.connId, { fileProtocol: session.ssh.fileProtocol, parallelTransfers: fs.parallelTransfers })
+      .open(conn.connId, { fileProtocol: session.ssh.fileProtocol, parallelTransfers: fs.parallelTransfers, filesAtOnce: fs.filesAtOnce })
       .then((r) => {
         if (!alive) {
           api.sftp.close(r.sftpId);
@@ -152,10 +154,24 @@ export function FileManager({ paneId, visible }: { paneId: string; visible: bool
     })();
   }, [localPath, session, setLocalPath]);
 
+  // The server side starts in the session's folder; opened from a terminal (linked), where that terminal's shell is.
+  const linked = !!pane?.linkedPaneId;
   useEffect(() => {
-    if (!sftp || remotePath !== null) return;
-    setRemotePath((session?.protocol !== 's3' && session?.ssh.sftpStartPath) || sftp.home);
-  }, [sftp, remotePath, session, setRemotePath]);
+    if (!sftp || remotePath !== null || !session) return;
+    if (session.protocol === 's3') return void setRemotePath(sftp.home);
+    const fallback = defaultRemoteFolder(session, sftp.home);
+    if (!linked || !followsShell(session)) return void setRemotePath(fallback);
+    let alive = true;
+    void (async () => {
+      const shell = await terminalFolder(conn.connId);
+      // A folder the file session can't open (no permission) is no start.
+      const ok = shell.path ? (await api.sftp.stat(sftp.sftpId, shell.path).catch(() => null))?.type === 'dir' : false;
+      if (alive) setRemotePath(ok ? chooseStartFolder(session, sftp.home, shell) : fallback);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [sftp, remotePath, session, linked, setRemotePath]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---- local folder watching ---- */
   useEffect(() => {
@@ -657,6 +673,21 @@ export function FileManager({ paneId, visible }: { paneId: string; visible: bool
           onToggleBookmark={(p) => toggleBookmark('remote', p)}
           ops={opsFor('remote')}
           placeholder={remotePlaceholder}
+          toolButtons={
+            linked && !isS3 ? (
+              <IconButton
+                size="sm"
+                label="Terminal folder"
+                disabled={!sftp || probing}
+                onClick={() => {
+                  setProbing(true);
+                  void goToTerminalFolder(conn.connId, setRemotePath).finally(() => setProbing(false));
+                }}
+              >
+                <LocateFixed size={14} />
+              </IconButton>
+            ) : undefined
+          }
           dragFrom={dragging}
         />
       </div>

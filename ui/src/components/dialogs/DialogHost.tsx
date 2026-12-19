@@ -6,6 +6,8 @@
 import { useCallback } from 'react';
 import { EventLogDialog } from '@/terminal/EventLogDialog';
 import { QuickConnectDialog } from '@/components/quickconnect/QuickConnectDialog';
+import { SnippetEditor } from '@/components/snippets/SnippetEditor';
+import { SnippetValuesDialog } from '@/components/snippets/SnippetValuesDialog';
 import { usePrompts } from '@/store/data';
 import { useUi, type DialogState } from '@/store/ui';
 import { AboutDialog } from './AboutDialog';
@@ -70,6 +72,20 @@ function DialogSwitch({ dialog }: { dialog: DialogState }) {
       return <EventLogDialog paneId={dialog.paneId} onClose={close} />;
     case 'quickConnect':
       return <QuickConnectDialog initial={dialog.initial} onClose={close} />;
+    case 'snippetEditor':
+      return <SnippetEditor dialog={dialog} onClose={close} />;
+    case 'snippetValues':
+      return (
+        <SnippetValuesDialog
+          dialog={dialog}
+          onSubmit={(values) => {
+            // askSnippetValues() resolves null when the dialog closes before onSubmit ran, so submit first.
+            dialog.onSubmit(values);
+            closeIfCurrent(dialog);
+          }}
+          onCancel={close}
+        />
+      );
     case 'confirm':
       return (
         <ConfirmDialog

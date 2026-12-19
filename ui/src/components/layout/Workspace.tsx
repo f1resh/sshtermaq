@@ -16,11 +16,12 @@ import { FileManager } from '@/components/files/FileManager';
 import { SftpPanel } from '@/components/sftp/SftpPanel';
 import { Welcome } from '@/components/welcome/Welcome';
 import { TerminalPane } from '@/terminal/TerminalPane';
+import { runsAsAdmin, useAdminTerminals } from '@/store/adminTerminals';
 import { useSettings } from '@/store/data';
 import { useUi } from '@/store/ui';
 import { paneIdsOf, paneTitle, useWorkspace, type TabState } from '@/store/workspace';
 import { computeGeometry, cssLin, dragSizes, evalLin, findSplit, leavesAlong, normSizes, type SplitterGeom } from './paneGeometry';
-import { ProtocolIcon, StatusDot } from './sessionVisuals';
+import { AdminBadge, ProtocolIcon, StatusDot } from './sessionVisuals';
 import './layout.css';
 
 const GUTTER = 2;
@@ -143,10 +144,11 @@ function PaneRenameInput({ paneId, initial }: { paneId: string; initial: string 
 /** Header bar of a pane in a split tab: protocol, status, title (double-click or right-click to rename), close. */
 function PaneHeader({ paneId, active }: { paneId: string; active: boolean }) {
   const titleMode = useSettings((s) => s.settings.appearance.tabTitle);
+  const adminMode = useAdminTerminals((s) => s.mode);
   const info = useWorkspace(
     useShallow((s) => {
       const p = s.panes[paneId];
-      return p ? { title: paneTitle(p, titleMode), status: p.status, protocol: p.session.protocol, named: !!p.customTitle } : null;
+      return p ? { title: paneTitle(p, titleMode), status: p.status, protocol: p.session.protocol, named: !!p.customTitle, admin: runsAsAdmin(p.session, adminMode) } : null;
     })
   );
   const renaming = useUi((s) => s.renamingPaneId === paneId);
@@ -176,6 +178,7 @@ function PaneHeader({ paneId, active }: { paneId: string; active: boolean }) {
           {info.title}
         </span>
       )}
+      {info.admin && <AdminBadge text />}
       <button
         className="pane-head__close"
         aria-label="Close pane"
@@ -194,6 +197,8 @@ function TabView({ tab, visible }: { tab: TabState; visible: boolean }) {
   const paneIds = useMemo(() => paneIdsOf(tab.layout), [tab.layout]);
   const kinds = useWorkspace((s) => paneIds.map((id) => s.panes[id]?.kind ?? 'terminal').join(','));
   const multi = paneIds.length > 1;
+  const adminMode = useAdminTerminals((s) => s.mode);
+  const admins = useWorkspace((s) => paneIds.filter((id) => runsAsAdmin(s.panes[id]?.session, adminMode)).join(','));
 
   return (
     <div
@@ -209,7 +214,7 @@ function TabView({ tab, visible }: { tab: TabState; visible: boolean }) {
         return (
           <div
             key={id}
-            className={cx('pane-slot', multi && active && 'pane-slot--active', tab.broadcast && 'pane-slot--broadcast')}
+            className={cx('pane-slot', multi && active && 'pane-slot--active', tab.broadcast && 'pane-slot--broadcast', admins.split(',').includes(id) && 'pane-slot--admin')}
             style={{ left: cssLin(r.x), top: cssLin(r.y), width: cssLin(r.w), height: cssLin(r.h) }}
             onMouseDownCapture={() => {
               const ws = useWorkspace.getState();

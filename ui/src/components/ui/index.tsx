@@ -237,6 +237,8 @@ export interface ModalProps {
   open: boolean;
   title: ReactNode;
   onClose: () => void;
+  /** Escape, when it does something else than the Close button (e.g. first closes what is open in the dialog). */
+  onEscape?: () => void;
   children: ReactNode;
   footer?: ReactNode;
   width?: number | string;
@@ -249,12 +251,16 @@ export interface ModalProps {
   bodyClassName?: string;
 }
 
+/** The open dialogs, the one on top last. */
+const openModals: object[] = [];
+
 export function Modal({
   open,
   title,
   onClose,
   children,
   footer,
+  onEscape,
   width = 520,
   height,
   icon,
@@ -264,9 +270,14 @@ export function Modal({
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  // The latest handlers, so that a new function from the parent neither moves the focus nor the dialog's place below.
+  const handlers = useRef({ onClose, onEscape });
+  handlers.current = { onClose, onEscape };
 
   useEffect(() => {
     if (!open) return;
+    const self = {};
+    openModals.push(self);
     const prev = document.activeElement as HTMLElement | null;
     const t = setTimeout(() => {
       const el = panelRef.current?.querySelector<HTMLElement>(
@@ -275,18 +286,21 @@ export function Modal({
       (el ?? panelRef.current)?.focus();
     }, 0);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      // Only the dialog on top: every open one listens, the lower ones first.
+      if (e.key === 'Escape' && openModals.at(-1) === self) {
         e.stopPropagation();
-        onClose();
+        (handlers.current.onEscape ?? handlers.current.onClose)();
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => {
+      // After this key: a dialog that closes on Escape must not hand the same key to the one below it.
+      setTimeout(() => openModals.splice(openModals.indexOf(self), 1), 0);
       clearTimeout(t);
       window.removeEventListener('keydown', onKey, true);
       prev?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   return createPortal(

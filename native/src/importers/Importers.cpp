@@ -558,12 +558,43 @@ ImportResult applyImport(Store& store, const ImportRequest& req) {
     return r;
 }
 
-std::string exportPuttyReg(const std::vector<SessionConfig>& sessions) {
+namespace {
+
+/**
+ * Replaces a session's references to Credentials by what they stand for, as SshConnector does when it connects. A
+ * deleted login leaves the session's own settings. False when the key has no file to point to (stored, or deleted).
+ */
+bool resolveCredentials(SessionConfig& s, const Vault& vault) {
+    auto& auth = s.ssh.auth;
+    if (!auth.loginId.empty()) {
+        if (const auto login = vault.getLogin(auth.loginId)) {
+            s.username = login->username;
+            auth.keyId = login->keyId;
+            auth.privateKeyPath.clear();
+            auth.tryAgent = login->useAgent;
+            auth.keyboardInteractive = login->password != "none";
+        }
+    }
+    if (auth.keyId.empty()) return true;
+    const auto key = vault.get(auth.keyId);
+    const bool linked = key && key->kind == "file";
+    auth.privateKeyPath = linked ? key->path : std::string();
+    return linked;
+}
+
+}  // namespace
+
+PuttyExport exportPuttyReg(const std::vector<SessionConfig>& sessions, const Vault& vault) {
+    PuttyExport out;
     std::vector<putty::RegKey> keys;
     std::set<std::string> used;
-    for (const auto& s : sessions) {
-        if (s.protocol == Protocol::Local) continue;  // PuTTY has no local terminals
+    for (SessionConfig s : sessions) {
         std::string name = s.name.empty() ? sessionLabel(s) : s.name;
+        if (s.protocol == Protocol::Local || s.protocol == Protocol::S3) {
+            out.skipped.push_back(name);
+            continue;
+        }
+        if (s.protocol == Protocol::Ssh && !resolveCredentials(s, vault)) out.withoutKey.push_back(name);
         if (!s.folder.empty()) name = s.folder + "/" + name;  // PuTTY has no folders; keep the path in the name
         std::string unique = name;
         for (int n = 2; used.count(toLower(unique)); ++n) unique = name + " (" + std::to_string(n) + ")";
@@ -571,7 +602,9 @@ std::string exportPuttyReg(const std::vector<SessionConfig>& sessions) {
         keys.push_back({"HKEY_CURRENT_USER\\" + std::string(putty::kSessionsKey) + "\\" + putty::escapeSessionName(unique),
                         putty::sessionToPutty(s)});
     }
-    return putty::writeRegFile(keys);
+    out.exported = static_cast<int>(keys.size());
+    out.bytes = putty::writeRegFile(keys);
+    return out;
 }
 
 std::string exportJsonBackup(const Json& sessions, const std::vector<std::string>& folders) {

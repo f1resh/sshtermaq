@@ -1,6 +1,6 @@
 import { createDefaultSession, createDefaultSettings, deepMerge, normalizeFolder, normalizeSession } from '@shared/defaults';
 import { isMac } from '@shared/platform';
-import type { AppSettings, InstallChannel, KnownHost, SessionConfig, VaultKey, VaultLogin } from '@shared/types';
+import type { AdminTerminals, AppSettings, InstallChannel, KnownHost, SessionConfig, Snippet, VaultKey, VaultLogin } from '@shared/types';
 import type { MockContext } from './index';
 
 const LS_KEY = 'sshtermaq.mock.v1';
@@ -19,6 +19,9 @@ interface MockDb {
   vaultLogins?: { login: VaultLogin; password?: string }[];
   /** The master password of Credentials (the real host keeps only a derived check value). */
   vaultMaster?: string;
+  /** Snippets and the explicit folders of their tree (absent in older mock data: seeded). */
+  snippets?: Snippet[];
+  snippetFolders?: string[];
 }
 
 export interface MockVaultEntry {
@@ -276,7 +279,11 @@ export function registerCoreMocks(ctx: MockContext): void {
     userDataDir: 'C:\\Users\\mock\\AppData\\Roaming\\SSHTermaq',
     portable: false,
     installChannel: mockUpdates().channel ?? 'other',
-    updateChecks: (mockUpdates().channel ?? 'other') !== 'store'
+    updateChecks: (mockUpdates().channel ?? 'other') !== 'store',
+    // Tests set globalThis.__mockNoBackdrops (before the page loads) for a Windows without Mica / Acrylic.
+    backgroundMaterials: !isMac && !(globalThis as { __mockNoBackdrops?: boolean }).__mockNoBackdrops,
+    // Tests set globalThis.__mockAdmin: 'always' is the app running as administrator.
+    adminTerminals: isMac ? 'none' : ((globalThis as { __mockAdmin?: AdminTerminals }).__mockAdmin ?? 'prompt')
   }));
   // The version check: by default the latest release is the running version, so tests and screenshots never see the
   // notice. Tests set globalThis.__mockUpdates (before the page loads) for a newer release, a failure or a channel.

@@ -3,7 +3,7 @@
  *
  *   node scripts/app.mjs --steps scripts/checks/reload-and-second-start.mjs      (needs build/vs/Debug/st_testserver.exe)
  *
- * Review items 11.2 and 11.3 of docs/notes/v1.2.0.md:
+ * Review items 11.2 and 11.3 of docs/notes/release/v1.2.0/v1.2.0.md:
  * - a page reload closes the old page's connection and opens exactly one new one (the test server counts them); the tab
  *   comes back (also with "Restore tabs on startup" off, the default) and a toast says so;
  * - with data folder A's window open and data folder B's window on top, `SSHTermaq.exe --data-dir A user@host` opens the

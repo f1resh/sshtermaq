@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDefaultSettings } from '@shared/defaults';
 import type { AppThemeColors, ColorScheme } from '@shared/types';
 import { APP_THEMES } from './appThemes';
+import { withMaterial } from './applyTheme';
 import { relativeLuminance, resolveAppTheme, resolveAppThemeId, resolveTerminalScheme } from './resolve';
 import { BUILTIN_SCHEMES } from './schemes';
 
@@ -21,6 +22,20 @@ function contrast(a: string, b: string): number {
   const [la, lb] = [relativeLuminance(a)!, relativeLuminance(b)!];
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
+
+describe('window backdrops', () => {
+  it('Mica and Acrylic make only the title bar and the sidebar translucent', () => {
+    const { colors } = APP_THEMES[0];
+    expect(withMaterial(colors, 'none')).toEqual(colors);
+    for (const material of ['mica', 'acrylic'] as const) {
+      const out = withMaterial(colors, material);
+      const changed = (Object.keys(colors) as (keyof AppThemeColors)[]).filter((k) => out[k] !== colors[k]);
+      expect(changed.sort(), material).toEqual(['sidebar', 'titlebar']);
+      expect(out.sidebar).toContain(colors.sidebar);
+      expect(out.sidebar).toContain('transparent');
+    }
+  });
+});
 
 describe('built-in themes and schemes', () => {
   it('every app theme has all colours and pairs with an existing terminal scheme', () => {

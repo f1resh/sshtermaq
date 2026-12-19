@@ -4,6 +4,7 @@
 #include "core/Strings.h"
 #include "core/Uuid.h"
 #include "platform/sys/Fs.h"
+#include "store/FolderPaths.h"
 #include "store/JsonFile.h"
 
 #include <algorithm>
@@ -15,6 +16,12 @@ namespace fs = std::filesystem;
 namespace st {
 
 namespace {
+
+using folderpaths::addWithParents;
+using folderpaths::inFolder;
+using folderpaths::parentFolder;
+using folderpaths::reparent;
+using folderpaths::uniqueFolders;
 
 constexpr const char* kEncPrefix = "enc:";
 
@@ -101,48 +108,13 @@ std::string idOf(const Json& session) {
     return (it != session.end() && it->is_string()) ? it->get<std::string>() : std::string();
 }
 
-bool inFolder(const std::string& folder, const std::string& root) {
-    return folder == root || startsWith(folder, root + "/");
-}
-
-/** Re-parent: replace prefix `from` (a folder or any descendant) with `to`. */
-std::string reparent(const std::string& folder, const std::string& from, const std::string& to) {
-    if (folder == from) return to;
-    if (startsWith(folder, from + "/")) return to.empty() ? folder.substr(from.size() + 1) : to + folder.substr(from.size());
-    return folder;
-}
-
-std::string parentFolder(const std::string& folder) {
-    auto pos = folder.rfind('/');
-    return pos == std::string::npos ? std::string() : folder.substr(0, pos);
-}
-
-void addWithParents(std::set<std::string>& out, const std::string& folder) {
-    std::string f = normalizeFolder(folder);
-    while (!f.empty()) {
-        out.insert(f);
-        f = parentFolder(f);
-    }
-}
-
-Json uniqueFolders(const Json& folders) {
-    Json out = Json::array();
-    std::set<std::string> seen;
-    for (const auto& f : folders) {
-        if (!f.is_string()) continue;
-        std::string n = normalizeFolder(f.get<std::string>());
-        if (!n.empty() && seen.insert(n).second) out.push_back(n);
-    }
-    return out;
-}
-
 }  // namespace
 
 /* ------------------------------------------------------------------------ */
 
 Store::Store(std::filesystem::path dataDir)
     : dir_(std::move(dataDir)), knownHosts_(dir_ / "known_hosts.json"), credentials_(dir_ / "credentials.json"),
-      vault_(dir_ / "vault.json", credentials_) {}
+      vault_(dir_ / "vault.json", credentials_), snippets_(dir_ / "snippets.json") {}
 
 Store::~Store() = default;
 
@@ -221,6 +193,7 @@ void Store::load() {
     knownHosts_.load();
     credentials_.load();
     vault_.load();
+    snippets_.load();
     applog::info("Store: loaded " + std::to_string(sessionCount) + " sessions, " + std::to_string(folderCount) + " folders, " +
                  std::to_string(knownHosts_.list().size()) + " known host keys");
 }
@@ -391,6 +364,7 @@ void Store::deleteSessions(const std::vector<std::string>& ids) {
             applog::warn(std::string("Store: could not remove saved password of a deleted session: ") + e.what());
         }
     }
+    snippets_.sessionsDeleted(removed);
     notifySessionsChanged();
 }
 
@@ -402,12 +376,7 @@ std::vector<std::string> Store::folders() const {
             if (f.is_string()) addWithParents(all, f.get<std::string>());
         for (const auto& s : sessions_) addWithParents(all, folderOf(s));
     }
-    std::vector<std::string> out(all.begin(), all.end());
-    std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) {
-        std::string la = toLower(a), lb = toLower(b);
-        return la != lb ? la < lb : a < b;
-    });
-    return out;
+    return folderpaths::sorted(all);
 }
 
 void Store::createFolder(const std::string& path) {
@@ -460,6 +429,7 @@ void Store::renameFolder(const std::string& fromPath, const std::string& toPath)
             throw;
         }
     }
+    snippets_.sessionFolderRenamed(from, to);
     notifySessionsChanged();
 }
 
@@ -512,6 +482,8 @@ void Store::deleteFolder(const std::string& path, bool deleteSessions) {
             applog::warn(std::string("Store: could not remove saved password of a deleted session: ") + e.what());
         }
     }
+    snippets_.sessionFolderDeleted(folder, deleteSessions);
+    snippets_.sessionsDeleted(removed);
     notifySessionsChanged();
 }
 

@@ -119,6 +119,7 @@
 
 .kb-toolbar {
   display: flex;
+  flex-wrap: wrap;  /* a narrow window: no button out of view */
   gap: 8px;
   align-items: center;
   margin-bottom: 10px;

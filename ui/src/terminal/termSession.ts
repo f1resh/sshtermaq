@@ -59,12 +59,33 @@ const MAX_FONT = 72;
 /** Browsers cap live WebGL contexts (~16); keep a margin for other canvases. */
 const MAX_WEBGL_CONTEXTS = 10;
 const RESIZE_DEBOUNCE_MS = 50;
+/** After a GPU crash the terminals get their WebGL contexts back one by one; wait for the others. */
+const WEBGL_RENEW_DELAY_MS = 100;
 
 /** connIds for which conn:open was issued (guards double opens from StrictMode / re-renders). */
 const openedConns = new Set<string>();
 const sessions = new Map<string, TermSession>();
 /** Sessions currently owning a WebGL renderer, least recently visible first. */
 const webglOwners: TermSession[] = [];
+let renewTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Draws the terminals anew after the graphics process crashed. Terminals with the same font and colours share one
+ * atlas of drawn characters, which is lost in the crash. When WebGL comes back, xterm.js drops the atlas only if a
+ * single terminal uses it; otherwise every terminal, also a new one, goes on with the empty atlas and shows no text.
+ * So all of them give up their renderer before any gets a new one. Hidden terminals get theirs when they are shown.
+ */
+function renewWebgl(): void {
+  clearTimeout(renewTimer);
+  const owners = [...webglOwners];
+  for (const s of owners) s.disableWebgl();
+  for (const s of owners) s.updateRenderer();
+}
+
+function renewWebglSoon(): void {
+  clearTimeout(renewTimer);
+  renewTimer = setTimeout(renewWebgl, WEBGL_RENEW_DELAY_MS);
+}
 
 const isEnded = (s: PaneState['status'] | undefined) => s === 'disconnected' || s === 'error';
 
@@ -332,7 +353,8 @@ export class TermSession {
     return this.webgl ? 'webgl' : 'dom';
   }
 
-  private updateRenderer(): void {
+  /** Gives a visible terminal the renderer it should have. */
+  updateRenderer(): void {
     if (!this.opened || this.disposed) return;
     // A font a canvas can't draw (a user-installed font on macOS, canvasFont.ts) stays on the DOM renderer.
     const want =
@@ -351,8 +373,10 @@ export class TermSession {
     try {
       const addon = new WebglAddon();
       addon.onContextLoss(() => {
+        if (this.webgl !== addon) return;  // replaced meanwhile (renewWebgl)
         this.webglFailed = true;
         this.disableWebgl();
+        renewWebglSoon();  // the terminals that did get their context back
       });
       this.term.loadAddon(addon);
       this.webgl = addon;
@@ -364,7 +388,7 @@ export class TermSession {
     }
   }
 
-  private disableWebgl(): void {
+  disableWebgl(): void {
     if (!this.webgl) return;
     const addon = this.webgl;
     this.webgl = null;
@@ -907,6 +931,10 @@ export class TermSession {
     return this.term.hasSelection();
   }
 
+  selectionText(): string {
+    return this.term.getSelection();
+  }
+
   clearScrollback(): void {
     this.term.clear();
   }
@@ -914,10 +942,13 @@ export class TermSession {
   resetTerminal(): void {
     this.term.reset();
     if (!this.session.terminal.autoWrap) this.term.write('\x1b[?7l');
+    renewWebgl();  // the way out by hand when the drawn characters are damaged
   }
 
   private installDomHandlers(): void {
     const el = this.element;
+    // Comes from xterm's canvas and doesn't bubble, so it is caught on the way down.
+    el.addEventListener('webglcontextrestored', renewWebglSoon, true);
     el.addEventListener(
       'contextmenu',
       (e) => {

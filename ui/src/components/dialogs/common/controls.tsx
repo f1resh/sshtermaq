@@ -746,6 +746,7 @@ export function Slider({
   step = 1,
   format = (v) => String(v),
   buffered = true,
+  applyOnRelease = false,
   ariaLabel
 }: {
   value: number;
@@ -755,9 +756,26 @@ export function Slider({
   step?: number;
   format?: (v: number) => string;
   buffered?: boolean;
+  /**
+   * For a value that moves the slider itself (the interface scale): applied when the mouse lets go, or a moment after
+   * the last key. Applied during a drag, it would move the slider under the pointer, which changes the value again.
+   */
+  applyOnRelease?: boolean;
   ariaLabel?: string;
 }) {
-  const [local, setLocal, flush] = useBuffered(value, onChange, buffered ? 150 : 0);
+  const dragging = useRef(false);
+  const [local, setLocal, flush] = useBuffered(value, onChange, applyOnRelease ? 600 : buffered ? 150 : 0, dragging);
+  const startDrag = () => {
+    dragging.current = true;
+    const end = () => {
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      dragging.current = false;
+      flush();
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  };
   const pct = ((local - min) / (max - min)) * 100;
   return (
     <div className="dlg-slider">
@@ -770,8 +788,9 @@ export function Slider({
         aria-label={ariaLabel}
         style={{ '--pct': `${pct}%` } as CSSProperties}
         onChange={(e) => setLocal(Number(e.target.value))}
-        onPointerUp={flush}
-        onKeyUp={flush}
+        onPointerDown={applyOnRelease ? startDrag : undefined}
+        onPointerUp={applyOnRelease ? undefined : flush}
+        onKeyUp={applyOnRelease ? undefined : flush}
       />
       <span className="dlg-slider__value">{format(local)}</span>
     </div>
