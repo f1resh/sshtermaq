@@ -22,9 +22,14 @@ export function useStableCallback<A extends unknown[], R>(fn: (...args: A) => R)
 /**
  * Local buffer for a value that is committed asynchronously. Edits update the buffer immediately and are
  * committed after `delay` ms of inactivity (or right away via `flush`). While no edit is pending the buffer
- * follows the external value.
+ * follows the external value. While `held` is true nothing is committed by itself: the caller flushes when it lets go.
  */
-export function useBuffered<T>(value: T, commit: (v: T) => void, delay = 300): [T, (v: T) => void, () => void] {
+export function useBuffered<T>(
+  value: T,
+  commit: (v: T) => void,
+  delay = 300,
+  held?: { readonly current: boolean }
+): [T, (v: T) => void, () => void] {
   const [local, setLocal] = useState(value);
   const pending = useRef<{ v: T } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -44,9 +49,9 @@ export function useBuffered<T>(value: T, commit: (v: T) => void, delay = 300): [
       setLocal(v);
       pending.current = { v };
       if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(flush, delay);
+      timer.current = held?.current ? null : setTimeout(flush, delay);
     },
-    [delay, flush]
+    [delay, flush, held]
   );
 
   // Follow external changes when nothing is pending.

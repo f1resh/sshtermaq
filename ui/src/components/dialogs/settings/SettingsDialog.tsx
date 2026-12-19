@@ -173,7 +173,7 @@ function AppearancePage() {
           </SettingRow>
         )}
         <SettingRow label="Interface scale">
-          <Slider value={a.uiScale} min={0.8} max={1.5} step={0.05} onChange={(uiScale) => update({ appearance: { uiScale } })} format={(v) => `${Math.round(v * 100)}%`} />
+          <Slider applyOnRelease value={a.uiScale} min={0.8} max={1.5} step={0.05} onChange={(uiScale) => update({ appearance: { uiScale } })} format={(v) => `${Math.round(v * 100)}%`} />
         </SettingRow>
         <ToggleRow label="Show the session sidebar" checked={a.showSidebar} onChange={(showSidebar) => update({ appearance: { showSidebar } })} />
       </Section>
