@@ -135,6 +135,8 @@ h1, h2, h3 { line-height: 1.15; margin: 0 0 0.5em; letter-spacing: -0.015em; }
   align-items: center;
   margin: 56px 0;
 }
+/* The text goes to the right, and the wide column with the picture to the left. */
+.feature--flip { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); }
 .feature--flip .feature__text { order: 2; }
 .feature h3 { font-size: 1.6rem; }
 .feature p { color: var(--text-dim); margin: 0; }
