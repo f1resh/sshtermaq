@@ -1296,15 +1296,16 @@ not on `PATH`, and a terminal can do the same by putting
 The server the native tests use also runs on its own, for trying the app or another client against it:
 
 ```powershell
-build\vs\Debug\st_testserver.exe --port 2222                              # user "test", password "secret"
-build\vs\Debug\st_testserver.exe --port 2222 --sftp off --exec-shell sh   # SCP-only server (needs Git for Windows)
+mkdir C:\temp\st-root   # the folder it serves; without --sftp-root neither SFTP nor SCP works
+build\vs\Debug\st_testserver.exe --port 2222 --sftp-root C:\temp\st-root                              # user "test", password "secret"
+build\vs\Debug\st_testserver.exe --port 2222 --sftp-root C:\temp\st-root --sftp off --exec-shell sh   # SCP-only server (needs Git for Windows)
 ```
 
 | Option | Meaning |
 |---|---|
 | `--port N` | listen port on `127.0.0.1` (default 2222) |
 | `--user U`, `--password P` | login (default `test` / `secret`) |
-| `--sftp-root DIR` | folder served over SFTP and SCP |
+| `--sftp-root DIR` | folder served over SFTP and SCP; it must exist, and without this option both are refused |
 | `--authorized-keys FILE` | OpenSSH public keys accepted for key login |
 | `--banner TEXT` | pre-login banner |
 | `--host-key-type ed25519\|rsa\|ecdsa` | host key type (a new key at every start) |
