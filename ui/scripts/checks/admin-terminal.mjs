@@ -6,7 +6,7 @@
  * No script can answer Windows' administrator prompt, so that variable (Debug builds only) starts the helper process
  * without it: everything is as in a real administrator terminal except the rights. It checks that the terminal runs in
  * a second SSHTermaq.exe, takes input and a new size, is marked, and that its helper ends with it - by exit, by closing
- * the tab and when the app is killed. By hand: the prompt itself (docs/notes/v1.3.0-manual-checks.md).
+ * the tab and when the app is killed. By hand: the prompt itself (docs/notes/release/v1.3.0/v1.3.0-manual-checks.md).
  */
 import { execFileSync } from 'node:child_process';
 import { checker, sleep } from './lib/realApp.mjs';

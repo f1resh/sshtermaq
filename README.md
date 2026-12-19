@@ -42,11 +42,12 @@
   Your PuTTY sessions and trusted host keys come over in one click, from the registry, a `.reg` file or `~/.putty`,
   and so do the hosts in `~/.ssh/config`.
 - **A modern workspace.** Tabs, split panes, input broadcast to all panes, a command palette, quick connect, sessions
-  in folders with search, and your tabs restored at the next start.
+  in folders with search, snippets (saved commands that run with one click), and your tabs restored at the next start.
 - **Local shells next to your servers.** PowerShell, cmd, Git Bash, WSL or zsh in the same tabs and split panes as
-  your SSH sessions.
+  your SSH sessions; on Windows also as administrator.
 - **A file manager built in.**
-  - An SFTP panel next to any SSH terminal, on the terminal's own connection (no second login).
+  - An SFTP panel next to any SSH terminal, on the terminal's own connection (no second login). It opens in the
+    folder your shell is in.
   - A WinSCP-style two-pane tab with drag and drop, a transfer queue, resume, edit-on-server and folder sync.
   - Falls back to SCP on routers and other servers without SFTP.
   - S3 storage too: Amazon S3 and S3-compatible services, in the same file manager.
@@ -147,7 +148,7 @@ Get the files from the [latest release](https://github.com/f1resh/sshtermaq/rele
 | File manager | See the next table |
 | Appearance | 15 app themes (the default is the neon-on-black SSHTermaq Neon), 30 terminal color schemes, custom scheme editor, configurable keybindings; on Windows 11 (22H2 or later) an optional Mica or Acrylic background for the title bar, sidebar and status bar; terminal fonts chosen from those installed (monospace first), with suggestions that aren't installed marked and linked |
 | Keys | Key generator (Ed25519, RSA, ECDSA), inspect and convert between OpenSSH and PPK; save a new key straight to Credentials |
-| Import/export | PuTTY registry and `.reg` files, PuTTY for macOS / Unix's `~/.putty`, `~/.ssh/config` (ProxyJump, forwards, ...), JSON backup; export sessions to a PuTTY `.reg` file. Sessions that would run a command on this computer are marked, with the command shown |
+| Import/export | PuTTY registry and `.reg` files, PuTTY for macOS / Unix's `~/.putty`, `~/.ssh/config` (ProxyJump, forwards, ...), JSON backup; export sessions to a PuTTY `.reg` file, with the user name and key file of a login from Credentials; what PuTTY can't hold is named. Sessions that would run a command on this computer are marked, with the command shown |
 | Links | `ssh://`, `sftp://`, `scp://` and `telnet://` links open in SSHTermaq, after asking (any local command they would run is shown) |
 | New versions | Once a day the app asks GitHub whether a newer version is out and shows a chip in the title bar (release page, the winget or Homebrew upgrade command where it fits, remind me tomorrow, skip this version). It never downloads anything; turn it off in Settings › About. The Microsoft Store version is updated by the Store instead |
 
@@ -195,7 +196,7 @@ invocation opens a new tab in the already running window.
 
 ### Data and portable mode
 
-Settings, sessions and trusted host keys live here:
+Settings, sessions, snippets and trusted host keys live here:
 - Windows: `%APPDATA%\SSHTermaq`. The Microsoft Store version keeps it in its own app storage instead
   (`%LOCALAPPDATA%\Packages\PavelAKulov.SSHTermaq_…\LocalCache\Roaming\SSHTermaq`); uninstalling it removes that too.
 - macOS: `~/Library/Application Support/SSHTermaq`.
@@ -292,7 +293,7 @@ How everything is tested, the full list of tests and how to run each part: [docs
       service (`st_tests3server`) that checks every request's signature;
   - Integration tests run against an in-process libssh test server (`native/tests/support`), itself validated with
     PuTTY's `plink` and `psftp`.
-  - `st_testserver.exe --port 2222` runs that server standalone for manual testing (user `test`, password `secret`).
+  - `st_testserver.exe --port 2222 --sftp-root <folder>` runs that server standalone for manual testing (user `test`, password `secret`).
     With `--sftp off --exec-shell git` it is an SCP-only server using Git for Windows' shell, GNU tools and OpenSSH
     `scp`.
   - File manager tests cover transfers, conflicts, resume, move, find, synchronize, edit and SCP.

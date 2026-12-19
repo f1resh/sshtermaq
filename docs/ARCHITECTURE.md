@@ -134,7 +134,7 @@ without a word to the new page (`SessionManager::closeForPageReset`, `SftpServic
 status, prompts or progress for them), and `Bridge::newPage()` drops every answer and queued message meant for the old
 page (its request ids start at 1 again). The page keeps its workspace in the host's memory (`app:setReloadSnapshot`,
 never on disk); the new page asks `app:takeReloadInfo` once, reopens those tabs with new connections and says so.
-Taking over the live connections instead is planned for 1.3.0 ([notes/v1.3.0.md](notes/v1.3.0.md)).
+Taking over the live connections instead is planned for 1.4.0 ([notes/v1.4.0.md](notes/v1.4.0.md)).
 
 **Administrator terminals (Windows).** Windows elevates processes, not terminals, so a local terminal with
 `local.elevated` runs in a helper: the app starts its own executable again through the administrator prompt

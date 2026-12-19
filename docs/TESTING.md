@@ -1509,7 +1509,7 @@ $env:SSHTERMAQ_ADMIN_WITHOUT_PROMPT = 1; node scripts/app.mjs --steps scripts/ch
 
 No script can answer Windows' administrator prompt. In Debug builds that variable starts the helper process without it,
 with normal rights: the rest is the real thing. Checks the helper, input, size, the marks, and that the helper ends with
-`exit`, with its tab and when the app is killed. The prompt itself is a manual check (docs/notes/v1.3.0-manual-checks.md).
+`exit`, with its tab and when the app is killed. The prompt itself is a manual check (docs/notes/release/v1.3.0/v1.3.0-manual-checks.md).
 
 ### `checks/backdrop.mjs`: Mica and Acrylic in the real app (Windows 11 22H2 and later)
 

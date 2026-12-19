@@ -2,6 +2,38 @@
 
 All notable changes to SSHTermaq. Newest first.
 
+## [1.3.0] - 2026-12-20
+
+### Added
+- Snippets: saved commands in folders beside the sessions, run in the active terminal with a click; placeholders, a
+  question before running, a pause between lines, session tags, export and import.
+- SFTP opened from a terminal starts in the terminal's folder (Linux, macOS and BSD servers), with a "Terminal folder"
+  button and a per-session switch.
+- Windows: single local terminals as administrator, marked with a shield.
+- Windows 11 (22H2 or later): the Mica and Acrylic backgrounds are back.
+
+### Changed
+- A folder copies several files at once over SFTP and S3 (4 by default, up to 8).
+- The active terminal has the keyboard when you switch back to the app.
+- The PuTTY `.reg` export includes the user name and key file of a login from Credentials, and names what it left out.
+- Windows: the new-version notice offers the `winget upgrade` command for copies installed for all users.
+
+### Fixed
+- Terminals stayed blank after a crash of the graphics process.
+- Deleting a session folder that has sessions in it did nothing.
+- The interface jumped while "Interface scale" was dragged.
+- The first proxy chosen for a session kept port 1080 (HTTP, Telnet, a custom SSH jump host). Sessions saved with it
+  must be corrected by hand.
+- Esc closed all of Settings while a shortcut was recorded or a font list or login was open.
+- The command palette and a tab's menu left the keyboard nowhere when they closed.
+- Settings › Credentials was cut off in a narrow window.
+- macOS: the Rlogin settings said "Windows user name".
+
+### Known issues
+- In a local terminal, Ctrl+C sometimes doesn't stop a program right away, and very fast output can lose some text.
+- Deleting a big folder on a server takes long and shows no progress.
+- S3: moving a folder has no progress or cancel; an interrupted upload continues only in the same session.
+
 ## [1.2.0] - 2026-12-05
 
 ### Added
