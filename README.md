@@ -63,12 +63,12 @@
 ## See it in action
 
 <p align="center">
-  <img src="docs/images/demo.gif" width="900" alt="Connecting to a server from the sidebar, running a deploy, then splitting the tab and following a live access log">
+  <img src="docs/images/demo.gif" width="900" alt="Connecting to a server from the sidebar, running a deploy snippet, then splitting the tab and following a live access log with another snippet">
 </p>
 
 | | |
 |---|---|
-| <img src="docs/images/demo-file-manager.gif" alt="Downloading a folder and uploading a large file by drag and drop in the two-pane file manager"> | <img src="docs/images/demo-broadcast.gif" alt="Typing one command into three panes at once with input broadcast"> |
+| <img src="docs/images/demo-file-manager.gif" alt="Downloading a folder by drag and drop, then uploading a large file, in the two-pane file manager"> | <img src="docs/images/demo-broadcast.gif" alt="Typing one command into three panes at once with input broadcast"> |
 | **File manager:** drag and drop both ways, with the transfer queue | **Broadcast input:** one command, every pane |
 
 ## Screenshots
@@ -79,8 +79,10 @@
 | **File manager:** this computer and the server side by side, with the transfer queue | **SFTP panel** beside the terminal, on the same connection |
 | <img src="docs/images/putty-import.png" alt="Importing sessions from PuTTY"> | <img src="docs/images/session-tunnels.png" alt="Session editor on the SSH tunnels page"> |
 | **PuTTY import:** sessions and host keys in one click | **Session editor:** PuTTY's settings, including tunnels |
-| <img src="docs/images/broadcast.png" alt="Three panes running the same command with broadcast input on"> | <img src="docs/images/welcome.png" alt="Welcome screen with quick connect and recent sessions"> |
-| **Split panes** with broadcast input | **Welcome screen:** quick connect and recent sessions |
+| <img src="docs/images/broadcast.png" alt="Three panes running the same command with broadcast input on"> | <img src="docs/images/welcome.png" alt="Welcome screen with quick connect, recent sessions and the Snippets list in the sidebar"> |
+| **Split panes** with broadcast input | **Welcome screen:** quick connect, recent sessions, and your snippets beside them |
+| <img src="docs/images/snippets.png" alt="The Snippets list beside a terminal in which two snippets have run"> | <img src="docs/images/snippet-values.png" alt="A snippet asking for the number of lines and the log before it runs"> |
+| **Snippets:** saved commands, run with one click | **Placeholders:** a snippet can ask for values before it runs |
 | <img src="docs/images/s3-file-manager.png" alt="The file manager with this computer on the left and an S3 bucket on the right"> | <img src="docs/images/credentials.png" alt="Settings › Credentials listing keys and logins"> |
 | **S3 storage** in the same file manager | **Credentials:** keys and logins in one place |
 
