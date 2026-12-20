@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
-import { confirmClose, openPalette, sessionItem, terminalText, useDomRenderer } from './helpers';
+import { confirmClose, openPalette, sessionItem, sessionTabs, terminalText, updateSettings, useDomRenderer } from './helpers';
+import type { Page } from '@playwright/test';
 
 test.describe('connecting and terminals', () => {
   test.beforeEach(async ({ app }) => {
@@ -54,4 +55,50 @@ test.describe('connecting and terminals', () => {
     await confirmClose(app);
     await expect.poll(() => panes.count()).toBeLessThan(2);
   });
+});
+
+/** The columns of the terminal of each tab, in the order they were opened. */
+const columns = (page: Page) =>
+  page.evaluate(async () => {
+    const workspace = '/src/store/workspace.ts';
+    const terminal = '/src/terminal/termSession.ts';
+    const { useWorkspace } = (await import(workspace)) as typeof import('../src/store/workspace');
+    const { getSession } = (await import(terminal)) as typeof import('../src/terminal/termSession');
+    return useWorkspace.getState().tabs.map((t) => getSession(t.activePaneId)?.term.cols ?? 0);
+  });
+
+test('changing the renderer fits the columns again, without a window resize; a hidden tab follows when it is shown', async ({ app }) => {
+  // A size at which a character is not a whole number of pixels wide: WebGL rounds it, the DOM renderer does not.
+  await updateSettings(app, { terminal: { fontFamily: 'monospace', fontSize: 13, letterSpacing: 0 } });
+  const use = (renderer: 'webgl' | 'dom') => updateSettings(app, { terminal: { renderer } });
+  const resizeWindow = async () => {
+    await app.setViewportSize({ width: 1200, height: 900 });
+    await expect.poll(async () => (await columns(app))[0]).toBeLessThan(gpu);
+    await app.setViewportSize({ width: 1400, height: 900 });
+    await expect.poll(async () => (await columns(app))[0]).toBeGreaterThan(gpu - 15);
+  };
+
+  await sessionItem(app, 'web-01').dblclick();
+  await expect(app.locator('.xterm-screen canvas').first()).toBeAttached();
+  await expect.poll(async () => (await columns(app))[0]).toBeGreaterThan(100);
+  const gpu = (await columns(app))[0];
+
+  // What fits with the DOM renderer, measured by resizing the window.
+  await use('dom');
+  await expect(app.locator('.xterm-screen canvas')).toHaveCount(0);
+  await resizeWindow();
+  const dom = (await columns(app))[0];
+  expect(dom, 'the renderers measure this font differently').not.toBe(gpu);
+
+  await use('webgl');
+  await expect.poll(() => columns(app)).toEqual([gpu]);
+  await use('dom');
+  await expect.poll(() => columns(app)).toEqual([dom]);
+
+  await sessionItem(app, 'web-02').dblclick();
+  await expect.poll(() => columns(app)).toEqual([dom, dom]);
+  await use('webgl');
+  await expect.poll(() => columns(app)).toEqual([dom, gpu]);
+  await sessionTabs(app).first().click();
+  await expect.poll(() => columns(app)).toEqual([gpu, gpu]);
 });

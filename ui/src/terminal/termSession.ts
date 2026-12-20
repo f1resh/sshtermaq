@@ -381,7 +381,7 @@ export class TermSession {
       this.term.loadAddon(addon);
       this.webgl = addon;
       webglOwners.push(this);
-      this.emit('renderer');
+      this.rendererChanged();
     } catch (e) {
       console.warn('[terminal] WebGL renderer unavailable, using DOM renderer', e);
       this.webglFailed = true;
@@ -401,8 +401,14 @@ export class TermSession {
     }
     if (!this.disposed) {
       this.term.refresh(0, this.term.rows - 1);
-      this.emit('renderer');
+      this.rendererChanged();
     }
+  }
+
+  /** The renderers measure a character a little differently: another number of columns may fit. */
+  private rendererChanged(): void {
+    this.emit('renderer');
+    this.scheduleFit();
   }
 
   /* ------------------------------------------------------------------------ */
