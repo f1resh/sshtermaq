@@ -1141,7 +1141,7 @@ TEST_CASE("snippets: save normalizes, keeps unknown fields, persists and notifie
 
         Json in = {{"name", "  Restart nginx "}, {"text", "sudo systemctl restart nginx"}, {"folder", "/Web//Servers/"},
                    {"pauseMs", 5}, {"sessionIds", Json::array({"a", "", "a", 3})}, {"sessionFolders", Json::array({"/Prod/", "Prod"})},
-                   {"enter", "yes"}, {"future", Json{{"x", 1}}}};
+                   {"enter", "yes"}, {"shortcut", " Alt+Shift+1 "}, {"syntax", "cobol"}, {"future", Json{{"x", 1}}}};
         Json saved = store.snippets().save(in);
         REQUIRE(changes == 1);
         REQUIRE_FALSE(saved["id"].get<std::string>().empty());
@@ -1149,6 +1149,8 @@ TEST_CASE("snippets: save normalizes, keeps unknown fields, persists and notifie
         REQUIRE(saved["folder"] == "Web/Servers");
         REQUIRE(saved["enter"] == true);  // wrong type: the default
         REQUIRE(saved["confirm"] == false);
+        REQUIRE(saved["shortcut"] == "Alt+Shift+1");
+        REQUIRE(saved["syntax"] == "auto");  // unknown: the default
         REQUIRE(saved["pauseEnabled"] == false);
         REQUIRE(saved["pauseMs"] == Snippets::kMinPauseMs);  // clamped
         REQUIRE(saved["sessionIds"] == Json::array({"a"}));
@@ -1159,10 +1161,14 @@ TEST_CASE("snippets: save normalizes, keeps unknown fields, persists and notifie
         // Update keeps createdAt; a nameless snippet is named after its first line.
         Json edit = saved;
         edit["pauseMs"] = 99999;
+        edit["syntax"] = "powershell";
+        edit["shortcut"] = 7;
         edit["createdAt"] = 0;
         Json updated = store.snippets().save(edit);
         REQUIRE(updated["createdAt"] == saved["createdAt"]);
         REQUIRE(updated["pauseMs"] == Snippets::kMaxPauseMs);
+        REQUIRE(updated["syntax"] == "powershell");
+        REQUIRE(updated["shortcut"] == "");
         Json nameless = store.snippets().save(Json{{"text", "\n   df -h   \nfree -m"}});
         REQUIRE(nameless["name"] == "df -h");
         REQUIRE(store.snippets().listJson()["folders"] == Json::array({"Web", "Web/Servers"}));
@@ -1285,6 +1291,8 @@ TEST_CASE("snippets: export and import (new ids, renamed, skipped, unknown sessi
     Json a = snippetDoc("a", "Disk", "Ops", "df -h");
     a["sessionIds"] = Json::array({"here", "elsewhere"});
     a["sessionFolders"] = Json::array({"Prod"});
+    a["shortcut"] = "Alt+Shift+1";
+    a["syntax"] = "cmd";
     sn.saveMany(Json::array({a, snippetDoc("b", "Load", "Ops", "uptime")}));
     sn.createFolder("Empty");
 
@@ -1303,6 +1311,8 @@ TEST_CASE("snippets: export and import (new ids, renamed, skipped, unknown sessi
     auto r = target.snippets().importDocument(all, {"here"});
     REQUIRE(r.added == 2);
     REQUIRE(r.renamed == 0);
+    REQUIRE(r.shortcuts.size() == 1);  // for the caller to assign: stored without one
+    REQUIRE(r.shortcuts[0].second == "Alt+Shift+1");
     Json list = target.snippets().listJson();
     REQUIRE(findSnippet(list, "a") == nullptr);
     REQUIRE(list["folders"] == Json::array({"Empty", "Ops"}));
@@ -1310,6 +1320,9 @@ TEST_CASE("snippets: export and import (new ids, renamed, skipped, unknown sessi
         if (s["name"] == "Disk") {
             REQUIRE(s["sessionIds"] == Json::array({"here"}));
             REQUIRE(s["sessionFolders"] == Json::array({"Prod"}));
+            REQUIRE(s["id"] == r.shortcuts[0].first);
+            REQUIRE(s["shortcut"] == "");
+            REQUIRE(s["syntax"] == "cmd");
         }
 
     // Again: identical ones are skipped; a changed text under a taken name is added as "<name> (2)".
@@ -1318,6 +1331,7 @@ TEST_CASE("snippets: export and import (new ids, renamed, skipped, unknown sessi
     REQUIRE(r.added == 1);
     REQUIRE(r.skipped == 1);
     REQUIRE(r.renamed == 1);
+    REQUIRE(r.shortcuts.empty());  // only those of added snippets
     bool renamed = false;
     list = target.snippets().listJson();
     for (const auto& s : list["snippets"]) renamed = renamed || s["name"] == "Load (2)";

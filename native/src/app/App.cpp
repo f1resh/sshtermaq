@@ -87,7 +87,7 @@ int runApp(const std::vector<std::string>& args) {
     }
 
     AppPaths paths = initAppPaths(host.dataDir);
-    applog::init(paths.logsDir / "sshtermaq.log");
+    applog::init(paths.logsDir / kAppLogName);
     applog::info("SSHTermaq " + describeBuild(buildInfo()) + " starting on " + sys::osVersion() + " " +
                  sys::archName() + ", data dir: " + sys::fromPath(paths.dataDir) + (paths.portable ? " (portable)" : ""));
     for (const auto& e : host.errors) applog::warn("Command line: " + e);

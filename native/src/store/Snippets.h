@@ -2,8 +2,10 @@
 // Saved snippets (commands run in a terminal from the sidebar), persisted as snippets.json:
 //   { "version": 1, "snippets": [Snippet JSON...], "folders": ["a", "a/b"] }
 // A snippet is stored as the UI's JSON document (fields unknown to C++ survive); known fields are repaired on load
-// and save: id, name, text, folder, enter, confirm, pauseEnabled, pauseMs, note, sessionIds, sessionFolders,
-// createdAt, updatedAt.
+// and save: id, name, text, folder, enter, confirm, pauseEnabled, pauseMs, note, shortcut, syntax, sessionIds,
+// sessionFolders, createdAt, updatedAt.
+// shortcut is a key combination as the UI writes it ("Alt+Shift+1"; "" = none). Which ones are free is the UI's
+// business (it knows the commands' key bindings), so an import hands them back instead of storing them.
 // Session tags (sessionIds: saved session ids; sessionFolders: session folder paths) follow the sessions: Store calls
 // sessionFolderRenamed / sessionFolderDeleted / sessionsDeleted after its own change.
 // Thread-safe; writes are atomic; onChanged fires outside the lock on the thread that made the change.
@@ -14,6 +16,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace st {
@@ -53,10 +56,12 @@ public:
         int added = 0;
         int renamed = 0;  // added under "<name> (2)": the folder already had a different snippet of that name
         int skipped = 0;  // identical to one already here (same folder, name and text)
+        /** Shortcuts the added snippets had in the file (new id, shortcut); they are stored without one. */
+        std::vector<std::pair<std::string, std::string>> shortcuts;
     };
     /**
      * Adds the snippets of an export document with new ids. Tags to session ids not in `knownSessionIds` are dropped;
-     * folder tags are kept. Throws std::runtime_error when `doc` is not a snippets export.
+     * folder tags are kept. Shortcuts come back in the result. Throws std::runtime_error when `doc` is not a snippets export.
      */
     ImportResult importDocument(const Json& doc, const std::set<std::string>& knownSessionIds);
 

@@ -381,12 +381,14 @@ Saved commands that are typed into the active terminal (1.3.0). They live in the
   atomically; a corrupt file is set aside as for the other stores. The snippets have their own folder tree (empty
   folders are kept in `folders`). Path helpers shared with the session folders are in `store/FolderPaths.h`.
   - `normalize`: defaults, the name of a nameless snippet (its first line, cut to 40 characters), `pauseMs`
-    clamped to 50–10000.
+    clamped to 50–10000, an unknown `syntax` is `auto`.
   - Session tags: `sessionIds` and `sessionFolders` (a folder tags its subfolders too). `Store` keeps them in step
     with the sessions: a renamed session folder renames the tag, a deleted session or folder removes it.
   - Export / import: `{"format": "sshtermaq-snippets", version, exportedAt, snippets, folders}`. Import gives every
     snippet a new id, skips one that is already there (same folder, name and text), names a clash "Name (2)" and drops
-    tags of sessions this computer doesn't have. Not part of the sessions' JSON backup.
+    tags of sessions this computer doesn't have. Not part of the sessions' JSON backup. Shortcuts are not stored by
+    an import but handed back (`shortcuts: [{id, shortcut}]`): only the UI knows the commands' key bindings, so it
+    gives the snippets those that are free (`assignImported`).
 - Bridge (`CoreHandlers.cpp`): `snippets:list`, `save`, `saveMany`, `delete`, `createFolder`, `renameFolder`,
   `deleteFolder`, `exportFile`, `importFile` (the last two ask for the file when no path is given) and the event
   `snippets:onChanged`.
@@ -394,6 +396,14 @@ Saved commands that are typed into the active terminal (1.3.0). They live in the
   - `snippetModel.ts` (pure, unit-tested): placeholders (`{{host}}`, `{{user}}`, `{{port}}`, `{{session}}`, asked
     `{{?Name}}` / `{{?Name:default}}`), the writes of a run, the panes it reaches, why it can't run, tags, the
     password warning and the tree.
+  - `shortcuts.ts` (pure, unit-tested): a snippet's `shortcut` is a chord of `commands/chords.ts`, stored with the
+    snippet. What it may be (not a command's, another snippet's, the system's or one for typing), the next free one of
+    Alt+Shift+1..9 (macOS ⌥⌘1..9; an import turns one into the other). `installKeybindings` looks for a snippet when no
+    command has the keys; not in a dialog, the palette or a text field.
+  - `syntax.ts` (pure, unit-tested): the language of a text (its own signs, then the tagged sessions' shells, else sh)
+    and its coloured pieces, for sh, PowerShell and the Command Prompt. No library. `SyntaxText.tsx` shows them;
+    `CodeArea` there is a text field with transparent letters under the same text in colour, so both must lay out their
+    letters the same way (`.code-area` in `snippets.css`). Off for the whole app: `appearance.highlightSnippets`.
   - `runSnippet.ts`: a run asks for values, asks first when the snippet says so, then writes through `conn:write`
     to the pane (every connected pane of the tab with Ctrl/Cmd, or when the tab broadcasts). Without a pause the
     whole text is one write; with one, one write per line. Lines end with `\r`, as Enter does; charset conversion
@@ -404,7 +414,7 @@ Saved commands that are typed into the active terminal (1.3.0). They live in the
     `useSnippets` in `store/data.ts`. The command palette lists snippets as "Snippet: <name>".
   - Mock backend: `bridge/mock/snippets.ts`.
 
-Tests: `native/tests/store` (Snippets section), `snippetModel.test.ts`, `ui/e2e/snippets.spec.ts`.
+Tests: `native/tests/store` (Snippets section), `snippetModel.test.ts`, `shortcuts.test.ts`, `syntax.test.ts`, `ui/e2e/snippets.spec.ts`.
 
 ## Building & testing
 

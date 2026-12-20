@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 import { Server, SquareChevronRight, TerminalSquare } from 'lucide-react';
 import { connectSavedSession, openLocalTerminal } from '@/commands/actions';
 import { COMMANDS, recentCommands, runCommand } from '@/commands/commands';
-import { shortcutLabel } from '@/commands/keybindings';
+import { formatChord, normalizeChord, shortcutLabel } from '@/commands/keybindings';
 import { cx, Kbd } from '@/components/ui';
 import { runSnippet } from '@/components/snippets/runSnippet';
 import { useSessions, useSnippets } from '@/store/data';
@@ -179,6 +179,7 @@ function PaletteInner({ initialMode }: { initialMode: 'all' | 'sessions' | 'comm
           kind: 'snippet',
           label,
           detail,
+          shortcut: formatChord(normalizeChord(s.shortcut)),
           run: () => void runSnippet(s),
           score: m.score,
           match: m.match.filter((i) => i < label.length)

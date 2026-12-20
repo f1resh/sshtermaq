@@ -5,7 +5,7 @@
  * settings.spec.ts; Credentials in credentials*.spec.ts; the version check in updates.spec.ts.
  */
 import { expect, test } from './fixtures';
-import { editorPage, mockDialog, savedFiles, sessionItem, sessionTabs, updateSettings, useDomRenderer } from './helpers';
+import { editorPage, mockDialog, openPalette, savedFiles, sessionItem, sessionTabs, updateSettings, useDomRenderer } from './helpers';
 import { applyAll, changed, choose, field, flip, pick, showsAll, slide, stored, storedBy, type, type Change } from './forms';
 import type { Locator, Page } from '@playwright/test';
 
@@ -38,7 +38,8 @@ test.describe('settings: every setting is saved', () => {
     await setAndCompare(app, 'Appearance', [
       pick({ section: 'Accent color' }, '#3fb950', 'appearance.accentColor', '#3fb950'),
       slide('Interface scale', 1.1, 'appearance.uiScale'),
-      pick('Tab titles', 'Host address', 'appearance.tabTitle', 'host')
+      pick('Tab titles', 'Host address', 'appearance.tabTitle', 'host'),
+      flip('Highlight snippet syntax', 'appearance.highlightSnippets', false)
     ]);
   });
 
@@ -169,6 +170,56 @@ test.describe('settings: pages with actions', () => {
     await dialog.getByRole('button', { name: 'Reset all' }).click();
     await expect.poll(async () => (await settings(app)).keybindings).toEqual(defaults);
     await expect(dialog.locator('.kb-row--conflict')).toHaveCount(0);
+  });
+
+  test('key bindings: the snippets\u2019 shortcuts are listed, set and cleared there too', async ({ app, os }) => {
+    const dialog = await openSettings(app, 'Keybindings');
+    const row = dialog.locator('.kb-row').filter({ has: app.getByText('Disk usage', { exact: true }) });
+    const shortcut = () =>
+      app.evaluate(async () => {
+        const module = '/src/bridge/api.ts';
+        const { api } = (await import(module)) as typeof import('../src/bridge/api');
+        return (await api.snippets.list()).snippets.find((s) => s.name === 'Disk usage')?.shortcut;
+      });
+    await row.locator('.kb-chord').click();
+    await app.keyboard.press(os === 'darwin' ? 'Meta+KeyN' : 'Control+Shift+KeyN');   // "New session…" has them
+    await expect(app.getByText('is used by “New session…”')).toBeVisible();
+    await expect(row.locator('.kb-chord')).toHaveText('Unassigned');
+    await row.locator('.kb-chord').click();
+    await app.keyboard.press('Control+Alt+KeyJ');
+    await expect.poll(shortcut).toBe('Ctrl+Alt+J');
+
+    // A command that gets the same keys afterwards wins; both are marked.
+    const keygen = dialog.locator('.kb-row').filter({ has: app.getByText('Key generator…', { exact: true }) });
+    await keygen.locator('.kb-chord').click();
+    await app.keyboard.press('Control+Alt+KeyJ');
+    await expect(row).toHaveClass(/kb-row--conflict/);
+    await expect(keygen).toHaveClass(/kb-row--conflict/);
+    await row.getByTitle('Clear').click();
+    await expect.poll(shortcut).toBe('');
+    await expect(dialog.locator('.kb-row--conflict')).toHaveCount(0);
+  });
+
+  test('the app log opens from Data & backup and from the command palette', async ({ app, os }) => {
+    const opened: string[] = [];
+    app.on('console', (m) => {
+      if (m.text().startsWith('[mock]')) opened.push(m.text());
+    });
+    await updateSettings(app, { logging: { directory: 'D:\\session-logs' } });   // the session logs: not the app's
+    const log = 'C:\\Users\\mock\\AppData\\Roaming\\SSHTermaq\\logs\\sshtermaq.log';
+    const dialog = await openSettings(app, 'Data & backup');
+    await dialog.getByRole('button', { name: 'Open log' }).click();
+    await expect.poll(() => opened).toContain(`[mock] open ${log}`);
+    await dialog.getByRole('button', { name: os === 'darwin' ? 'Show in Finder' : 'Show in Explorer' }).click();
+    await expect.poll(() => opened).toContain(`[mock] show in folder ${log}`);
+    await close(dialog);
+
+    opened.length = 0;
+    const palette = await openPalette(app, os);
+    await app.keyboard.type('app log');
+    await expect(palette.getByRole('option', { name: /Open app log/ })).toBeVisible();
+    await app.keyboard.press('Enter');
+    await expect.poll(() => opened).toEqual([`[mock] open ${log}`]);
   });
 
   for (const [what, section, open] of [

@@ -5,12 +5,12 @@
 import { api } from '@/bridge/api';
 import { toast } from '@/components/ui';
 import { reportError } from '@/commands/actions';
-import { useSessions, useSnippets } from '@/store/data';
+import { useSessions, useSettings, useSnippets } from '@/store/data';
 import { confirmDialog, confirmWithOption, inputDialog, useUi } from '@/store/ui';
 import { getActivePane, useWorkspace, type PaneState } from '@/store/workspace';
 import { terminalRegistry } from '@/terminal/registry';
 import { createSnippet, normalizeFolder, sessionLabel } from '@shared/defaults';
-import type { Snippet } from '@shared/types';
+import type { Snippet, SnippetImportResult } from '@shared/types';
 import {
   fillSnippet,
   freeSnippetName,
@@ -21,6 +21,8 @@ import {
   snippetParams,
   type SnippetParam
 } from './snippetModel';
+import { assignImported } from './shortcuts';
+import { snippetLanguage } from './syntax';
 
 export interface RunOptions {
   /** Shift+click: no Enter after the last line. */
@@ -109,6 +111,7 @@ export async function runSnippet(snippet: Snippet, opts: RunOptions = {}): Promi
         ? `${lines > 1 ? 'Each line is' : 'This is'} typed into ${where}, followed by Enter:`
         : `This is typed into ${where}; Enter is not pressed after the last line:`,
       details: text,
+      detailsSyntax: (useSettings.getState().settings.appearance.highlightSnippets && snippetLanguage(snippet, [pane.session])) || undefined,
       confirmLabel: verb
     });
     if (!ok) return false;
@@ -181,7 +184,7 @@ export async function saveSnippet(s: Snippet): Promise<Snippet | null> {
 
 export async function duplicateSnippet(s: Snippet): Promise<void> {
   const all = useSnippets.getState().snippets;
-  await saveSnippet(createSnippet({ ...s, id: '', createdAt: 0, updatedAt: 0, name: freeSnippetName(all, s.folder, `${s.name} copy`) }));
+  await saveSnippet(createSnippet({ ...s, id: '', shortcut: '', createdAt: 0, updatedAt: 0, name: freeSnippetName(all, s.folder, `${s.name} copy`) }));
 }
 
 export async function deleteSnippets(list: Snippet[]): Promise<void> {
@@ -292,13 +295,24 @@ export async function exportSnippets(ids: string[] = []): Promise<void> {
   }
 }
 
+/** Gives imported snippets their shortcuts, as far as they are free here; how many were not. */
+async function keepShortcuts(wanted: SnippetImportResult['shortcuts']): Promise<number> {
+  if (!wanted.length) return 0;
+  const { snippets } = await api.snippets.list();
+  const { assigned, dropped } = assignImported(wanted, { bindings: useSettings.getState().settings.keybindings, snippets });
+  if (assigned.size) await api.snippets.saveMany(snippets.filter((s) => assigned.has(s.id)).map((s) => ({ ...s, shortcut: assigned.get(s.id) ?? '' })));
+  return dropped;
+}
+
 export async function importSnippets(): Promise<void> {
   try {
     const r = await api.snippets.importFile();
     if (!r) return;
+    const dropped = await keepShortcuts(r.shortcuts);
     const parts = [
       r.renamed ? `${r.renamed} renamed: a snippet of that name was already there` : '',
-      r.skipped ? `${r.skipped} skipped: already here` : ''
+      r.skipped ? `${r.skipped} skipped: already here` : '',
+      dropped ? `${dropped} without ${dropped === 1 ? 'its shortcut' : 'their shortcuts'}: not free here` : ''
     ].filter(Boolean);
     toast.success(`Imported ${r.added} snippet${r.added === 1 ? '' : 's'}`, parts.join('; ') || undefined);
     useUi.getState().setSidebarView('snippets');

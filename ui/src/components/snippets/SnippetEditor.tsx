@@ -1,18 +1,21 @@
 /**
  * Snippet editor (useUi dialog 'snippetEditor'): name, folder, the text with its placeholders, Enter after the last
- * line, "Ask before running", the pause between lines, session tags and a note. Snippets are plain text on disk: the
- * editor says so and warns when the text looks like it holds a password.
+ * line, its syntax colours and shortcut, "Ask before running", the pause between lines, session tags and a note.
+ * Snippets are plain text on disk: the editor says so and warns when the text looks like it holds a password.
  */
 import { useId, useMemo, useState } from 'react';
 import { FolderTree, SquareChevronRight, X } from 'lucide-react';
 import { Button, Modal, NumberInput, Select, Switch, TextArea, TextInput } from '@/components/ui';
 import { Callout, ComboInput, FieldGrid, FormField, Section, ToggleRow, type ComboOption } from '@/components/dialogs/common/controls';
-import { useSessions, useSnippets } from '@/store/data';
+import { useSessions, useSettings, useSnippets } from '@/store/data';
 import type { DialogState } from '@/store/ui';
 import { createSnippet, normalizeFolder, sessionLabel, SNIPPET_PAUSE_MAX_MS, SNIPPET_PAUSE_MIN_MS } from '@shared/defaults';
-import type { Snippet } from '@shared/types';
+import type { Snippet, SnippetSyntax } from '@shared/types';
 import { saveSnippet } from './runSnippet';
+import { ShortcutField } from './ShortcutField';
 import { looksLikeSecret, snippetParams } from './snippetModel';
+import { SYNTAX_NAMES, detectSyntax, snippetLanguage, taggedSessions } from './syntax';
+import { CodeArea } from './SyntaxText';
 import './snippets.css';
 
 export type SnippetEditorState = Extract<DialogState, { type: 'snippetEditor' }>;
@@ -25,7 +28,9 @@ export function SnippetEditor({ dialog, onClose }: { dialog: SnippetEditorState;
   const [draft, setDraft] = useState<Snippet>(() => createSnippet({ ...(existing ?? {}), ...(existing ? {} : dialog.draft) }));
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
-  const ids = { name: useId(), folder: useId(), text: useId(), note: useId(), pause: useId() };
+  const [recording, setRecording] = useState(false);
+  const colors = useSettings((s) => s.settings.appearance.highlightSnippets);
+  const ids = { name: useId(), folder: useId(), text: useId(), syntax: useId(), note: useId(), pause: useId() };
   const set = (patch: Partial<Snippet>) => setDraft((d) => ({ ...d, ...patch }));
 
   const textError = !draft.text.trim() ? 'Write the command to send' : null;
@@ -34,6 +39,17 @@ export function SnippetEditor({ dialog, onClose }: { dialog: SnippetEditorState;
   const folderOptions: ComboOption[] = snippetFolders.map((f) => ({ value: f }));
   const folderNorm = normalizeFolder(draft.folder);
   const newFolder = !!folderNorm && !snippetFolders.includes(folderNorm);
+
+  /* ---- syntax ---- */
+  const tagged = useMemo(() => taggedSessions(draft, sessions), [draft.sessionIds, draft.sessionFolders, sessions]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const language = colors ? snippetLanguage(draft, tagged) : null;
+  const syntaxOptions: { value: SnippetSyntax; label: string }[] = [
+    { value: 'auto', label: `Auto (${SYNTAX_NAMES[detectSyntax(draft.text, tagged)]})` },
+    { value: 'sh', label: SYNTAX_NAMES.sh },
+    { value: 'powershell', label: SYNTAX_NAMES.powershell },
+    { value: 'cmd', label: SYNTAX_NAMES.cmd },
+    { value: 'none', label: 'None' }
+  ];
 
   /* ---- session tags ---- */
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
@@ -67,6 +83,7 @@ export function SnippetEditor({ dialog, onClose }: { dialog: SnippetEditorState;
       title={existing ? 'Edit snippet' : 'New snippet'}
       icon={<SquareChevronRight size={18} />}
       onClose={onClose}
+      onEscape={() => (recording ? setRecording(false) : onClose())}
       width={640}
       dismissable={false}
       footer={
@@ -106,8 +123,9 @@ export function SnippetEditor({ dialog, onClose }: { dialog: SnippetEditorState;
                 </span>
               }
             >
-              <TextArea
+              <CodeArea
                 id={ids.text}
+                language={language}
                 className="snippet-editor__text"
                 value={draft.text}
                 onChange={(v) => set({ text: v })}
@@ -122,6 +140,20 @@ export function SnippetEditor({ dialog, onClose }: { dialog: SnippetEditorState;
                 }}
               />
             </FormField>
+            <FormField
+              label="Syntax"
+              htmlFor={ids.syntax}
+              hint={colors ? 'Only the colors here, never what is sent.' : 'Colors are off in Settings › Appearance.'}
+            >
+              <Select id={ids.syntax} value={draft.syntax} options={syntaxOptions} onChange={(syntax) => set({ syntax })} />
+            </FormField>
+            <ShortcutField
+              value={draft.shortcut}
+              onChange={(shortcut) => set({ shortcut })}
+              snippetId={existing?.id}
+              recording={recording}
+              onRecording={setRecording}
+            />
           </FieldGrid>
           {secret && (
             <Callout tone="warning" title="This looks like a password">

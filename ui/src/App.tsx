@@ -9,6 +9,7 @@ import { ChoiceDialogHost } from '@/components/layout/ChoiceDialog';
 import { connectSession, isPaneLive, openLocalTerminal } from '@/commands/actions';
 import { loadRecentCommands, runCommand } from '@/commands/commands';
 import { installKeybindings } from '@/commands/keybindings';
+import { runSnippet } from '@/components/snippets/runSnippet';
 import { installMenuBar } from '@/commands/menubar';
 import { DialogHost } from '@/components/dialogs/DialogHost';
 import { linkQuestion } from '@/components/dialogs/linkQuestion';
@@ -155,7 +156,7 @@ export function App() {
     initFilesEvents();
     initFilesConnections();
     loadRecentCommands();
-    const uninstallKeys = installKeybindings((id) => runCommand(id));
+    const uninstallKeys = installKeybindings((id) => runCommand(id), (s) => void runSnippet(s));
     const uninstallMenuBar = installMenuBar();
     const uninstallFocus = installTerminalFocus();
     initDataStores()

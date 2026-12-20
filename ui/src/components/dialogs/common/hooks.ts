@@ -6,9 +6,11 @@
  *    Modal must be stable or focus would jump back to the first field on each render.
  *  - useBuffered: local edit buffer for inputs bound to async, host-backed state (settings). Controlled inputs
  *    whose value only updates after a bridge round trip would otherwise revert keystrokes.
+ *  - useChordRecorder: the next key combination pressed, for a shortcut field.
  *  - Close guards: let nested layers (inline confirms, chord recording) intercept Escape / close requests
  *    before the owning dialog closes.
  */
+import { chordOf } from '@/commands/chords';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 export function useStableCallback<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
@@ -119,6 +121,27 @@ export function useCloseGuard(active: boolean, onIntercept: () => void): void {
       return true;
     });
   }, [active, registry, cb]);
+}
+
+/**
+ * While `recording`, the next key combination goes to onChord ('' for Backspace: clear) and nothing else gets the keys;
+ * Escape cancels.
+ */
+export function useChordRecorder(recording: boolean, handlers: { onChord: (chord: string) => void; onCancel: () => void }): void {
+  const onChord = useStableCallback(handlers.onChord);
+  const onCancel = useStableCallback(handlers.onCancel);
+  useEffect(() => {
+    if (!recording) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph'].includes(e.key)) return;
+      if (e.key === 'Escape') onCancel();
+      else onChord(e.key === 'Backspace' && !e.ctrlKey && !e.altKey && !e.shiftKey ? '' : chordOf(e));
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [recording, onChord, onCancel]);
 }
 
 /** Focus an element shortly after mount (after the Modal's own initial-focus logic has run). */

@@ -21,6 +21,8 @@ using folderpaths::reparent;
 using folderpaths::uniqueFolders;
 
 constexpr const char* kFormat = "sshtermaq-snippets";
+/** SnippetSyntax in the UI's shared/types.ts. */
+constexpr const char* kSyntaxes[] = {"auto", "sh", "powershell", "cmd", "none"};
 
 std::string str(const Json& doc, const char* key) {
     auto it = doc.find(key);
@@ -74,8 +76,14 @@ Json Snippets::normalize(const Json& in, bool generateId) {
         auto it = doc.find(key);
         doc[key] = (it != doc.end() && it->is_number()) ? it->get<int64_t>() : int64_t{0};
     };
-    for (const char* key : {"id", "name", "text", "note"})
+    for (const char* key : {"id", "name", "text", "note", "shortcut"})
         if (!doc.contains(key) || !doc[key].is_string()) doc[key] = "";
+    doc["shortcut"] = trim(doc["shortcut"].get<std::string>());
+    {
+        const std::string syntax = str(doc, "syntax");
+        const bool known = std::any_of(std::begin(kSyntaxes), std::end(kSyntaxes), [&](const char* s) { return syntax == s; });
+        doc["syntax"] = known ? syntax : "auto";
+    }
     doc["folder"] = normalizeFolder(str(doc, "folder"));
     doc["name"] = trim(doc["name"].get<std::string>());
     if (doc["name"].get<std::string>().empty()) doc["name"] = nameFromText(doc["text"].get<std::string>());
@@ -373,6 +381,10 @@ Snippets::ImportResult Snippets::importDocument(const Json& doc, const std::set<
                 if (knownSessionIds.count(id.get<std::string>())) ids.push_back(id);
             s["sessionIds"] = std::move(ids);
             s["id"] = newUuid();
+            if (std::string shortcut = str(s, "shortcut"); !shortcut.empty()) {
+                r.shortcuts.emplace_back(idOf(s), std::move(shortcut));
+                s["shortcut"] = "";
+            }
             s["createdAt"] = now;
             s["updatedAt"] = now;
             taken.insert(folderKey(folder, str(s, "name")));

@@ -6,7 +6,7 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './fixtures';
-import { mockDialog, openPalette, savedFiles, sessionItem, terminalText, useDomRenderer } from './helpers';
+import { mockDialog, openPalette, savedFiles, sessionItem, terminalText, updateSettings, useDomRenderer } from './helpers';
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -39,6 +39,24 @@ async function emptyAreaMenu(page: Page): Promise<void> {
   const box = (await tree.boundingBox())!;
   await tree.click({ button: 'right', position: { x: 40, y: box.height - 12 } });
 }
+
+/** The first shortcut the app offers, as it is pressed and as it is shown. */
+const SUGGESTED = (os: string) => (os === 'darwin' ? { keys: 'Alt+Meta+Digit1', label: '⌥⌘1', stored: 'Alt+Meta+1' } : { keys: 'Alt+Shift+Digit1', label: 'Alt+Shift+1', stored: 'Alt+Shift+1' });
+
+async function editSnippet(page: Page, name: string): Promise<Locator> {
+  await snippetItem(page, name).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Edit…' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit snippet' });
+  await expect(editor).toBeVisible();
+  return editor;
+}
+
+const storedSnippet = (page: Page, name: string) =>
+  page.evaluate(async (n) => {
+    const module = '/src/bridge/api.ts';
+    const { api } = (await import(module)) as typeof import('../src/bridge/api');
+    return (await api.snippets.list()).snippets.find((s) => s.name === n);
+  }, name);
 
 const ALL_PANES = (os: string) => (os === 'darwin' ? 'Meta' : 'Control');
 
@@ -241,6 +259,151 @@ test.describe('snippets', () => {
     await app.getByRole('menuitem', { name: 'Import snippets…' }).click();
     await expect(app.getByText('Imported 1 snippet', { exact: true })).toBeVisible();
     await expect(snippetItem(app, 'Disk usage')).toBeVisible();
+  });
+
+  test('a shortcut runs the snippet in the active terminal, and shows in the list and the palette', async ({ app, os }) => {
+    const { keys, label, stored } = SUGGESTED(os);
+    await connectWeb01(app);
+    await showSnippets(app);
+    const editor = await editSnippet(app, 'Disk usage');
+    await editor.getByRole('button', { name: `Use ${label}` }).click();
+    await expect(editor.getByRole('button', { name: `Shortcut: ${label}` })).toBeVisible();
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await expect(editor).toBeHidden();
+    expect((await storedSnippet(app, 'Disk usage'))?.shortcut).toBe(stored);
+    await expect(snippetItem(app, 'Disk usage')).toContainText(label);
+
+    // Not while typing in a text field.
+    await app.getByRole('textbox', { name: 'Search snippets' }).click();
+    await app.keyboard.press(keys);
+    await expect(terminalText(app)).not.toContainText('df -h');
+
+    await app.locator('.xterm-screen').first().click();
+    await app.keyboard.press(keys);
+    await expect(terminalText(app)).toContainText('Filesystem');
+
+    const palette = await openPalette(app, os);
+    await app.keyboard.type('disk usage');
+    await expect(palette.getByRole('option', { name: /Snippet: Disk usage/ })).toContainText(label);
+    await app.keyboard.press('Escape');
+
+    // The next snippet is offered the next one; a copy starts without.
+    await snippetItem(app, 'Disk usage').click({ button: 'right' });
+    await app.getByRole('menuitem', { name: 'Duplicate' }).click();
+    const copy = await editSnippet(app, 'Disk usage copy');
+    await expect(copy.getByRole('button', { name: 'Shortcut: none' })).toBeVisible();
+    await expect(copy.getByRole('button', { name: `Use ${label.replace('1', '2')}` })).toBeVisible();
+  });
+
+  test('pressing keys for a shortcut: taken ones are refused with the reason, Esc and Backspace', async ({ app, os }) => {
+    const mac = os === 'darwin';
+    const { keys, label } = SUGGESTED(os);
+    await showSnippets(app);
+    let editor = await editSnippet(app, 'Disk usage');
+    const field = editor.getByRole('button', { name: /^Shortcut: / });
+    const press = async (chord: string) => {
+      await field.click();
+      await expect(field).toHaveText('Press keys…');
+      await app.keyboard.press(chord);
+    };
+    await press(mac ? 'Meta+KeyN' : 'Control+Shift+KeyN');
+    await expect(editor.getByRole('alert')).toContainText('is used by “New session…”');
+    await press('Control+KeyC');
+    await expect(editor.getByRole('alert')).toContainText('is a key of the terminal');
+    await press('KeyA');
+    await expect(editor.getByRole('alert')).toContainText('is for typing');
+    await expect(field).toHaveText('None');
+
+    // Esc ends only the recording.
+    await press('Escape');
+    await expect(field).toHaveText('None');
+    await expect(editor).toBeVisible();
+
+    await press('F6');
+    await expect(field).toHaveText('F6');
+    await expect(editor.getByText('such as mc and htop')).toBeVisible();   // allowed, with what it costs
+    await press('Backspace');
+    await expect(field).toHaveText('None');
+    await press(keys);
+    await expect(field).toHaveText(label);
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await expect(editor).toBeHidden();
+
+    editor = await editSnippet(app, 'Load and uptime');
+    await press(keys);
+    await expect(editor.getByRole('alert')).toContainText(`${label} is used by the snippet “Disk usage”`);
+  });
+
+  test('shortcuts travel with exported snippets: kept when free, left out when taken', async ({ app, os }) => {
+    const { stored } = SUGGESTED(os);
+    const file = (name: string, shortcut: string) => ({ name, text: `echo ${name}`, shortcut, syntax: 'cmd' });
+    // As written on the other system: its Alt+Shift+2 / ⌥⌘2 is this one's.
+    const foreign = os === 'darwin' ? 'Alt+Shift+2' : 'Alt+Meta+2';
+    await showSnippets(app);
+    const editor = await editSnippet(app, 'Disk usage');
+    await editor.getByRole('button', { name: /^Use / }).click();
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await expect(editor).toBeHidden();
+
+    await mockDialog(app, 'saveTextFile', 'C:\\Users\\demo\\snippets.json');
+    await emptyAreaMenu(app);
+    await app.getByRole('menuitem', { name: 'Export all snippets…' }).click();
+    await expect(app.getByText('Exported 5 snippets')).toBeVisible();
+    const exported = JSON.parse((await savedFiles(app))[0].content) as { snippets: { name: string; shortcut: string }[] };
+    expect(exported.snippets.find((s) => s.name === 'Disk usage')?.shortcut).toBe(stored);
+
+    await app.evaluate(
+      (content) => (globalThis as unknown as { __mockSaved: { path: string; content: string }[] }).__mockSaved.push({ path: 'C:\\other.json', content }),
+      JSON.stringify({ format: 'sshtermaq-snippets', version: 1, snippets: [file('Clash', stored), file('Other', foreign)], folders: [] })
+    );
+    await mockDialog(app, 'openFile', 'C:\\other.json');
+    await emptyAreaMenu(app);
+    await app.getByRole('menuitem', { name: 'Import snippets…' }).click();
+    await expect(app.getByText('1 without its shortcut: not free here')).toBeVisible();
+    expect(await storedSnippet(app, 'Clash')).toMatchObject({ shortcut: '', syntax: 'cmd' });
+    expect((await storedSnippet(app, 'Other'))?.shortcut).toBe(stored.replace('1', '2'));
+  });
+
+  test('syntax colours: told from the text, chosen, none, and off for the whole app', async ({ app }) => {
+    await connectWeb01(app);
+    await showSnippets(app);
+    let editor = await editSnippet(app, 'Restart nginx');
+    const syntax = editor.getByLabel('Syntax');
+    const command = editor.getByLabel('Command');
+    const colored = editor.locator('.code-area__layer');
+    await expect(syntax.locator('option:checked')).toHaveText('Auto (Bash / sh)');
+    await expect(colored.locator('.syn--command')).toHaveText(['sudo', 'systemctl', 'systemctl']);
+    // The coloured text is the field's text.
+    expect(await colored.textContent()).toBe(await command.inputValue());
+
+    await command.fill('Get-ChildItem -Recurse # all');
+    await expect(syntax.locator('option:checked')).toHaveText('Auto (PowerShell)');
+    await expect(colored.locator('.syn--command')).toHaveText('Get-ChildItem');
+    await command.fill('del /q %TEMP%\\x');
+    await expect(syntax.locator('option:checked')).toHaveText('Auto (Command Prompt)');
+    await expect(colored.locator('.syn--variable')).toHaveText('%TEMP%');
+
+    await syntax.selectOption('none');
+    await expect(colored.locator('.syn')).toHaveCount(0);
+    await command.fill('echo one two');
+    await syntax.selectOption('sh');
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await expect(editor).toBeHidden();
+    expect((await storedSnippet(app, 'Restart nginx'))?.syntax).toBe('sh');
+
+    const ask = app.getByRole('dialog', { name: 'Run "Restart nginx"?' });
+    await snippetItem(app, 'Restart nginx').click();
+    await expect(ask.locator('.syn--command')).toHaveText('echo');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+
+    await updateSettings(app, { appearance: { highlightSnippets: false } });
+    await snippetItem(app, 'Restart nginx').click();
+    await expect(ask).toContainText('echo one two');
+    await expect(ask.locator('.syn')).toHaveCount(0);
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    editor = await editSnippet(app, 'Restart nginx');
+    await expect(editor.getByText('Colors are off in Settings › Appearance.')).toBeVisible();
+    await expect(editor.locator('.syn')).toHaveCount(0);
   });
 
   test('folders: create, move a snippet in, delete the folder and keep its snippets', async ({ app }) => {

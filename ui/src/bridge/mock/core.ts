@@ -277,6 +277,7 @@ export function registerCoreMocks(ctx: MockContext): void {
     node: '',
     platform: 'browser-mock',
     userDataDir: 'C:\\Users\\mock\\AppData\\Roaming\\SSHTermaq',
+    logFile: 'C:\\Users\\mock\\AppData\\Roaming\\SSHTermaq\\logs\\sshtermaq.log',
     portable: false,
     installChannel: mockUpdates().channel ?? 'other',
     updateChecks: (mockUpdates().channel ?? 'other') !== 'store',

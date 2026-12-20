@@ -179,6 +179,8 @@ export const SNIPPET_PAUSE_MIN_MS = 50;
 export const SNIPPET_PAUSE_MAX_MS = 10000;
 export const SNIPPET_PAUSE_DEFAULT_MS = 500;
 
+export const SNIPPET_SYNTAXES: readonly Snippet['syntax'][] = ['auto', 'sh', 'powershell', 'cmd', 'none'];
+
 export function createSnippet(overrides: Partial<Snippet> = {}): Snippet {
   return {
     id: '',
@@ -190,6 +192,8 @@ export function createSnippet(overrides: Partial<Snippet> = {}): Snippet {
     pauseEnabled: false,
     pauseMs: SNIPPET_PAUSE_DEFAULT_MS,
     note: '',
+    shortcut: '',
+    syntax: 'auto',
     sessionIds: [],
     sessionFolders: [],
     createdAt: 0,
@@ -217,6 +221,8 @@ export function normalizeSnippet(raw: unknown): Snippet {
     pauseEnabled: r.pauseEnabled === true,
     pauseMs: Math.round(Math.min(SNIPPET_PAUSE_MAX_MS, Math.max(SNIPPET_PAUSE_MIN_MS, pause))),
     note: str(r.note),
+    shortcut: str(r.shortcut).trim(),
+    syntax: SNIPPET_SYNTAXES.find((x) => x === r.syntax) ?? 'auto',
     sessionIds: strings(r.sessionIds),
     sessionFolders: [...new Set(strings(r.sessionFolders).map(normalizeFolder).filter(Boolean))],
     createdAt: typeof r.createdAt === 'number' ? r.createdAt : 0,
@@ -237,6 +243,7 @@ export const PC_KEYBINDINGS: Record<CommandId, string> = {
   'app.lockCredentials': '',
   'app.toggleSnippets': 'Alt+Shift+S',
   'app.newSnippet': '',
+  'app.openLog': '',
   'tab.new': 'Ctrl+Shift+T',
   'tab.newLocal': 'Ctrl+Shift+`',
   'tab.close': 'Ctrl+Shift+W',
@@ -291,6 +298,7 @@ export const MAC_KEYBINDINGS: Record<CommandId, string> = {
   // ⌥⇧S types a character on most Mac keyboard layouts.
   'app.toggleSnippets': 'Alt+Meta+S',
   'app.newSnippet': '',
+  'app.openLog': '',
   'tab.new': 'Meta+T',
   'tab.newLocal': 'Shift+Meta+T',
   'tab.close': 'Meta+W',
@@ -344,7 +352,8 @@ export function createDefaultSettings(): AppSettings {
       showSidebar: true,
       sidebarWidth: 260,
       uiScale: 1,
-      tabTitle: 'terminal'
+      tabTitle: 'terminal',
+      highlightSnippets: true
     },
     terminal: {
       fontFamily: DEFAULT_FONT_FAMILY,

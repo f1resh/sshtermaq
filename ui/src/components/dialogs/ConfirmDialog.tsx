@@ -3,6 +3,7 @@
  */
 import { useState } from 'react';
 import { AlertTriangle, HelpCircle } from 'lucide-react';
+import { SyntaxText } from '@/components/snippets/SyntaxText';
 import { Button, Checkbox, Modal } from '@/components/ui';
 import type { DialogState } from '@/store/ui';
 import { useInitialFocus, useStableCallback } from './common/hooks';
@@ -46,7 +47,11 @@ export function ConfirmDialog({ dialog, onResolve }: ConfirmDialogProps) {
       }
     >
       <div className="dlg-confirm__message">{dialog.message}</div>
-      {dialog.details && <pre className="dlg-confirm__details mono-text">{dialog.details}</pre>}
+      {dialog.details && (
+        <pre className="dlg-confirm__details mono-text">
+          <SyntaxText text={dialog.details} language={dialog.detailsSyntax} />
+        </pre>
+      )}
       {dialog.option && <Checkbox className="dlg-confirm__option" checked={option} onChange={setOption} label={dialog.option} />}
     </Modal>
   );

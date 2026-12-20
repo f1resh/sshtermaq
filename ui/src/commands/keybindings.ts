@@ -4,9 +4,11 @@
  *
  * Bindings come from settings.keybindings merged over DEFAULT_KEYBINDINGS. The listener runs in the
  * CAPTURE phase on window, so app shortcuts never reach xterm.js (which listens on its helper textarea).
+ * Snippet shortcuts (stored with the snippets) come after them.
  */
-import type { CommandId } from '@shared/types';
-import { useSettings } from '@/store/data';
+import type { CommandId, Snippet } from '@shared/types';
+import { snippetForChord } from '@/components/snippets/shortcuts';
+import { useSettings, useSnippets } from '@/store/data';
 import { useUi } from '@/store/ui';
 import { buildKeymap, chordOf, formatChord, shouldHandle, type Bindings } from './chords';
 
@@ -96,15 +98,29 @@ function ownsChord(el: Element | null, e: KeyboardEvent): boolean {
 
 /**
  * Installs the global keydown listener (capture phase, so xterm never sees app shortcuts).
- * `run` executes a matched command. Returns an uninstall function.
+ * `run` executes a matched command, `runSnippet` the snippet with that shortcut. Returns an uninstall function.
  */
-export function installKeybindings(run: (id: CommandId) => void): () => void {
+export function installKeybindings(run: (id: CommandId) => void, runSnippet: (s: Snippet) => void): () => void {
+  /** A snippet's shortcut works where typing goes to the terminal: not in a dialog, the palette or a text field. */
+  const onSnippetKey = (e: KeyboardEvent, active: Element | null) => {
+    const snippet = snippetForChord(chordOf(e), useSnippets.getState().snippets, useSettings.getState().settings.keybindings ?? {});
+    // AltGr is Ctrl+Alt on Windows, but it types a character.
+    if (!snippet || e.getModifierState?.('AltGraph')) return;
+    const ui = useUi.getState();
+    if (ui.dialog !== null || ui.paletteOpen || isTextEntry(active)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) runSnippet(snippet);   // a held key runs it once
+  };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing) return;
     const active = document.activeElement;
     if (capturesKeys(active) || ownsChord(active, e)) return;
     const id = matchKeybinding(e);
-    if (!id) return;
+    if (!id) {
+      onSnippetKey(e, active);
+      return;
+    }
     const ui = useUi.getState();
     const dialogOpen = ui.dialog !== null;
     const textEntryFocused = isTextEntry(active);

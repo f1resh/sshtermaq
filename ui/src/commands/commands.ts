@@ -15,6 +15,7 @@ import {
   Command,
   Copy,
   Eraser,
+  FileText,
   FolderOpen,
   FolderTree,
   Hash,
@@ -54,6 +55,7 @@ import {
   closeTab,
   lockCredentials,
   newSessionDraft,
+  openAppLog,
   openLocalTerminal,
   reportError,
   openFileManagerFor,
@@ -97,6 +99,7 @@ export const COMMANDS: CommandInfo[] = [
   c('app.lockCredentials', 'Lock Credentials', 'App', Lock, { keywords: 'master password vault secrets keys logins' }),
   c('app.toggleSnippets', 'Toggle snippets', 'App', SquareChevronRight, { keywords: 'snippets commands macros sidebar show sessions' }),
   c('app.newSnippet', 'New snippet…', 'App', SquareChevronRight, { keywords: 'create add snippet command macro' }),
+  c('app.openLog', 'Open app log', 'App', FileText, { keywords: 'logs diagnostics errors sshtermaq.log troubleshooting' }),
   c('tab.new', 'New tab…', 'Tab', Plus, { keywords: 'open session' }),
   c('tab.newLocal', 'New local terminal', 'Tab', SquareTerminal, { keywords: 'shell console cmd powershell pwsh bash zsh wsl' }),
   c('tab.close', 'Close tab', 'Tab', X, { needsPane: true }),
@@ -233,6 +236,9 @@ function execute(id: CommandId, target?: CommandTarget): void {
       return;
     case 'app.toggleSnippets':
       void toggleSnippets();
+      return;
+    case 'app.openLog':
+      void openAppLog();
       return;
     case 'app.newSnippet':
       newSnippet();

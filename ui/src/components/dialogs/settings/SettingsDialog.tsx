@@ -19,14 +19,18 @@ import {
   ShieldCheck,
   SquareTerminal,
   Trash2,
+  X,
   Copy as CopyIcon
 } from 'lucide-react';
 import { api } from '@/bridge/api';
-import { COMMANDS } from '@/commands/commands';
-import { chordOf, formatChord, normalizeChord } from '@/commands/chords';
+import { openAppLog } from '@/commands/actions';
+import { COMMANDS, commandInfo } from '@/commands/commands';
+import { formatChord, normalizeChord } from '@/commands/chords';
 import { shortcutLabel } from '@/commands/keybindings';
 import { Button, Checkbox, Modal, NumberInput, Select, TextArea, TextInput, cx, toast } from '@/components/ui';
-import { useSettings } from '@/store/data';
+import { saveSnippet } from '@/components/snippets/runSnippet';
+import { shortcutProblem } from '@/components/snippets/shortcuts';
+import { useSettings, useSnippets } from '@/store/data';
 import { useShells } from '@/store/shells';
 import { useUi } from '@/store/ui';
 import { canvasDrawsFont } from '@/terminal/canvasFont';
@@ -42,7 +46,7 @@ import { AboutContent } from '../about/AboutContent';
 import { ColorSwatches, FormField, NavList, SegmentedControl, Section, SettingRow, Slider, ToggleRow, type NavItem } from '../common/controls';
 import { FontPicker } from '../common/FontPicker';
 import { CredentialsPage } from '../credentials/CredentialsPage';
-import { CloseGuardContext, errorMessage, useCloseGuard, useCloseGuards } from '../common/hooks';
+import { CloseGuardContext, errorMessage, useChordRecorder, useCloseGuard, useCloseGuards } from '../common/hooks';
 import { SchemeCard } from '../common/SchemeCard';
 import { ANSI_KEYS, TerminalSample } from '../common/SchemePreview';
 import './settings.css';
@@ -193,6 +197,14 @@ function AppearancePage() {
             size="sm"
           />
         </SettingRow>
+      </Section>
+      <Section title="Snippets">
+        <ToggleRow
+          label="Highlight snippet syntax"
+          description="Colors commands, options, strings and variables in the snippet editor and before a snippet runs. Each snippet can choose its syntax or none."
+          checked={a.highlightSnippets}
+          onChange={(highlightSnippets) => update({ appearance: { highlightSnippets } })}
+        />
       </Section>
     </>
   );
@@ -416,46 +428,50 @@ function FilesPage() {
 
 /* --------------------------------------------------------------- Keybindings */
 
+/** A snippet among the rows of the key bindings. */
+const snippetRow = (id: string) => `snippet:${id}`;
+
 function KeybindingsPage() {
   const [s, update] = useSettingsState();
   const [filter, setFilter] = useState('');
-  const [recording, setRecording] = useState<CommandId | null>(null);
+  const snippets = useSnippets((x) => x.snippets);
+  /** A command's id, or snippetRow(id). */
+  const [recording, setRecording] = useState<string | null>(null);
   const bindings = { ...DEFAULT_KEYBINDINGS, ...s.keybindings } as Record<CommandId, string>;
   const conflicts = useMemo(() => {
-    const byChord = new Map<string, CommandId[]>();
-    for (const [id, chord] of Object.entries(bindings)) {
+    const byChord = new Map<string, string[]>();
+    for (const [id, chord] of [...Object.entries(bindings), ...snippets.map((x) => [snippetRow(x.id), x.shortcut] as const)]) {
       const n = normalizeChord(chord);
       if (!n) continue;
-      byChord.set(n, [...(byChord.get(n) ?? []), id as CommandId]);
+      byChord.set(n, [...(byChord.get(n) ?? []), id]);
     }
     return new Set([...byChord.values()].filter((v) => v.length > 1).flat());
-  }, [bindings]);
+  }, [bindings, snippets]);
 
   useCloseGuard(!!recording, () => setRecording(null));
-  useEffect(() => {
-    if (!recording) return;
-    const onKey = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
-      if (e.key === 'Escape') {
-        setRecording(null);
+  useChordRecorder(!!recording, {
+    onChord: (chord) => {
+      setRecording(null);
+      const snippet = snippets.find((x) => snippetRow(x.id) === recording);
+      if (!snippet) {
+        update({ keybindings: { [recording as CommandId]: chord } });
         return;
       }
-      const chord = e.key === 'Backspace' && !e.ctrlKey && !e.altKey && !e.shiftKey ? '' : chordOf(e);
-      update({ keybindings: { [recording]: chord } });
-      setRecording(null);
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [recording]); // eslint-disable-line react-hooks/exhaustive-deps
+      const problem = chord ? shortcutProblem(chord, { bindings, snippets, exceptId: snippet.id, commandLabel: (id) => commandInfo(id)?.label }) : null;
+      if (problem) toast.warning('Shortcut not changed', problem);
+      else void saveSnippet({ ...snippet, shortcut: chord });
+    },
+    onCancel: () => setRecording(null)
+  });
 
-  const list = COMMANDS.filter((c) => `${c.category} ${c.label}`.toLowerCase().includes(filter.toLowerCase()));
+  const found = (text: string) => text.toLowerCase().includes(filter.toLowerCase());
+  const list = COMMANDS.filter((c) => found(`${c.category} ${c.label}`));
+  const snippetList = snippets.filter((x) => found(`Snippet ${x.name}`)).sort((a, b) => a.name.localeCompare(b.name));
   return (
     <>
       <h2 className="dlg-page-title">Keybindings</h2>
       <div className="kb-toolbar">
-        <TextInput value={filter} onChange={setFilter} placeholder="Search commands" />
+        <TextInput value={filter} onChange={setFilter} placeholder="Search commands and snippets" />
         <Button icon={<RotateCcw size={14} />} onClick={() => update({ keybindings: { ...DEFAULT_KEYBINDINGS } })}>
           Reset all
         </Button>
@@ -475,6 +491,22 @@ function KeybindingsPage() {
               </button>
               <Button size="sm" variant="ghost" disabled={isDefault} onClick={() => update({ keybindings: { [id]: DEFAULT_KEYBINDINGS[id] } })} title="Reset to default">
                 <RotateCcw size={13} />
+              </Button>
+            </div>
+          );
+        })}
+        {snippetList.map((x) => {
+          const id = snippetRow(x.id);
+          const chord = normalizeChord(x.shortcut);
+          return (
+            <div key={id} className={cx('kb-row', conflicts.has(id) && 'kb-row--conflict')}>
+              <span className="kb-row__cat">Snippet</span>
+              <span className="kb-row__label">{x.name}</span>
+              <button className={cx('kb-chord', recording === id && 'kb-chord--recording')} onClick={() => setRecording(recording === id ? null : id)}>
+                {recording === id ? 'Press keys…' : chord ? formatChord(chord) : <span className="muted">Unassigned</span>}
+              </button>
+              <Button size="sm" variant="ghost" disabled={!chord} onClick={() => void saveSnippet({ ...x, shortcut: '' })} title="Clear">
+                <X size={13} />
               </Button>
             </div>
           );
@@ -743,6 +775,14 @@ function DataPage() {
           </Button>
         </SettingRow>
         <div className="dlg-path mono-text">{info?.dir}</div>
+        <SettingRow label="App log" description="What the app did since it started, and its errors. The log of the start before is next to it.">
+          <Button size="sm" onClick={() => void openAppLog()}>
+            Open log
+          </Button>
+          <Button size="sm" onClick={() => void openAppLog('folder')}>
+            {`Show in ${osTerms.fileBrowser}`}
+          </Button>
+        </SettingRow>
         <FormField label="Session log folder" hint="Relative log file paths are stored here. Leave empty for the default.">
           <TextInput value={s.logging.directory} onChange={(directory) => update({ logging: { directory } })} placeholder={info?.logs} />
         </FormField>

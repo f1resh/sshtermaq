@@ -21,6 +21,17 @@ export function reportError(title: string, e: unknown): void {
   toast.error(title, errorText(e));
 }
 
+/** The app's own log (sshtermaq.log) in the system's text editor, or shown in its folder. */
+export async function openAppLog(how: 'open' | 'folder' = 'open'): Promise<void> {
+  try {
+    const { logFile } = await api.app.info();
+    if (how === 'folder') api.app.showItemInFolder(logFile);
+    else await api.app.openPath(logFile);
+  } catch (e) {
+    reportError('Could not open the app log', e);
+  }
+}
+
 /* -------------------------------------------------------------------------- */
 /* Opening sessions                                                            */
 /* -------------------------------------------------------------------------- */

@@ -4,7 +4,7 @@
  * Session tags do not follow session changes here (the host's Store does that).
  */
 import { normalizeFolder, normalizeSnippet } from '@shared/defaults';
-import type { Snippet } from '@shared/types';
+import type { Snippet, SnippetImportResult } from '@shared/types';
 import { mockDb, persistMock } from './core';
 import type { MockContext } from './index';
 
@@ -131,7 +131,7 @@ export function registerSnippetsMocks(ctx: MockContext): void {
       throw new Error('Not an SSHTermaq snippets file');
     }
     if (doc.format !== FORMAT || !Array.isArray(doc.snippets)) throw new Error('Not an SSHTermaq snippets file');
-    const r = { path: file, added: 0, renamed: 0, skipped: 0 };
+    const r: SnippetImportResult = { path: file, added: 0, renamed: 0, skipped: 0, shortcuts: [] };
     const key = (folder: string, name: string) => `${folder.toLowerCase()}|${name.toLowerCase()}`;
     const taken = new Set(list().map((s) => key(s.folder, s.name)));
     const sessionIds = new Set(mockDb.sessions.map((s) => s.id));
@@ -147,6 +147,8 @@ export function registerSnippetsMocks(ctx: MockContext): void {
         r.renamed++;
       }
       s.id = crypto.randomUUID();
+      if (s.shortcut) r.shortcuts.push({ id: s.id, shortcut: s.shortcut });
+      s.shortcut = '';
       s.createdAt = s.updatedAt = Date.now();
       s.sessionIds = s.sessionIds.filter((id) => sessionIds.has(id));
       taken.add(key(s.folder, s.name));

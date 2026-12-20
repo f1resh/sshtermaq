@@ -26,7 +26,8 @@ import {
   Upload,
   X
 } from 'lucide-react';
-import { Button, IconButton, cx, showContextMenu, type MenuItem } from '@/components/ui';
+import { Button, IconButton, Kbd, cx, showContextMenu, type MenuItem } from '@/components/ui';
+import { formatChord, normalizeChord } from '@/commands/chords';
 import { Highlight } from '@/components/layout/sessionVisuals';
 import { useSessions, useSnippets } from '@/store/data';
 import { useUi } from '@/store/ui';
@@ -516,6 +517,7 @@ function SnippetTreeRow(p: RowProps) {
 
   const s = row.snippet;
   const line = firstLine(s.text);
+  const shortcut = formatChord(normalizeChord(s.shortcut));
   const tagged = isTagged(s);
   const forThis = tagged && taggedFor(s, target.sessionId, target.sessionFolder);
   const tags = tagged ? tagLabels(s) : [];
@@ -524,6 +526,7 @@ function SnippetTreeRow(p: RowProps) {
     s.name,
     preview,
     s.note,
+    shortcut ? `Shortcut: ${shortcut}` : '',
     tags.length ? `Tagged for: ${tags.join(', ')}` : '',
     target.blocker ?? `Click: ${s.enter ? 'run' : 'insert'} · Shift+click: insert without Enter · ${ALL_PANES_KEY}+click: all panes of the tab`
   ]
@@ -563,6 +566,11 @@ function SnippetTreeRow(p: RowProps) {
       {line && line !== s.name && (
         <span className="tree-row__sub snippets__line">
           <Highlight text={line} tokens={tokens} />
+        </span>
+      )}
+      {shortcut && (
+        <span className="snippets__key">
+          <Kbd>{shortcut}</Kbd>
         </span>
       )}
       {tagged && (

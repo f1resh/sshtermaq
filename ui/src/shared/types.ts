@@ -418,6 +418,8 @@ export interface AppTheme {
 /* ------------------------------------------------------------------------ */
 
 /** A saved command run in a terminal from the sidebar's Snippets list (snippets.json, native Store). */
+export type SnippetSyntax = 'auto' | 'sh' | 'powershell' | 'cmd' | 'none';
+
 export interface Snippet {
   id: string;
   name: string;
@@ -434,6 +436,10 @@ export interface Snippet {
   /** 50 ms to 10 s (the host clamps). */
   pauseMs: number;
   note: string;
+  /** Key combination that runs it in the active pane, as commands/chords.ts writes it ("Alt+Shift+1"); '' = none. */
+  shortcut: string;
+  /** Language of the syntax colours ('auto': told from the text, then from the tagged sessions). */
+  syntax: SnippetSyntax;
   /** Session tags: saved session ids, and session folder paths (subfolders included). */
   sessionIds: string[];
   sessionFolders: string[];
@@ -454,6 +460,8 @@ export interface SnippetImportResult {
   renamed: number;
   /** Identical to one already here. */
   skipped: number;
+  /** Shortcuts the added snippets had in the file: stored without them, the UI assigns those that are free here. */
+  shortcuts: { id: string; shortcut: string }[];
 }
 
 /* ------------------------------------------------------------------------ */
@@ -472,6 +480,7 @@ export type CommandId =
   | 'app.lockCredentials'
   | 'app.toggleSnippets'
   | 'app.newSnippet'
+  | 'app.openLog'
   | 'tab.new'
   | 'tab.newLocal'
   | 'tab.close'
@@ -534,6 +543,8 @@ export interface AppSettings {
     uiScale: number;
     /** What an automatic tab title shows. */
     tabTitle: TabTitleMode;
+    /** Syntax colours in snippets (the editor, "Ask before running"); off: none, whatever a snippet says. */
+    highlightSnippets: boolean;
   };
   terminal: {
     fontFamily: string;
@@ -1165,6 +1176,8 @@ export interface AppInfo {
   node: string;
   platform: string;
   userDataDir: string;
+  /** The app's own log (the session logs are elsewhere). */
+  logFile: string;
   portable: boolean;
   /** How this copy was installed: the Store updates its package; Homebrew and winget have upgrade commands. */
   installChannel: InstallChannel;

@@ -8,6 +8,9 @@
 
 namespace st {
 
+/** The app log's file name in AppPaths::logsDir. */
+inline constexpr const char* kAppLogName = "sshtermaq.log";
+
 struct AppPaths {
     std::filesystem::path exeDir;          // directory of the executable
     std::filesystem::path dataDir;         // sessions.json, settings.json, ...

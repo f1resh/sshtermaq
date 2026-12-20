@@ -127,3 +127,125 @@
   color: var(--text-faint);
   font-size: var(--fs-sm);
 }
+
+/* ---- the list ---- */
+
+.snippets__key {
+  flex: none;
+  margin-left: auto;
+  padding-left: 6px;
+}
+/* Without its box: the snippet's name needs the room. */
+.snippets__key .kbd {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-faint);
+}
+.snippets__key + .snippets__tag {
+  margin-left: 6px;
+}
+
+/* ---- shortcut ---- */
+
+.snippet-shortcut {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.snippet-shortcut__keys {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.snippet-shortcut__keys--recording {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+  color: var(--accent);
+}
+
+/* ---- syntax colours ---- */
+
+/* The text field and the coloured text over it: everything that places a letter must be the same in both. */
+.code-area {
+  position: relative;
+  display: flex;
+}
+.code-area__input,
+.code-area__layer {
+  font-variant-ligatures: none;
+  letter-spacing: normal;
+  line-height: 1.5;
+  tab-size: 4;
+}
+.code-area__layer {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  white-space: pre;
+  color: var(--text);
+}
+.code-area__layer > span {
+  display: inline-block;
+}
+.code-area--colored .code-area__input {
+  color: transparent;
+  caret-color: var(--text);
+}
+.code-area--colored .code-area__input::placeholder {
+  color: var(--text-faint);
+}
+
+/* Mixed with the text colour, so they stay readable in every theme. No bold: it can change a letter's width. */
+.syn--comment {
+  color: var(--text-muted);
+  font-style: italic;
+}
+.syn--string {
+  color: color-mix(in srgb, var(--success) 55%, var(--text));
+}
+.syn--variable {
+  color: color-mix(in srgb, var(--warning) 55%, var(--text));
+}
+.syn--keyword {
+  color: color-mix(in srgb, var(--danger) 72%, var(--text));
+}
+.syn--command {
+  color: color-mix(in srgb, var(--accent) 68%, var(--text));
+}
+.syn--option,
+.syn--number {
+  color: color-mix(in srgb, var(--info) 60%, var(--text));
+}
+.syn--operator {
+  color: var(--text-muted);
+}
+.syn--placeholder {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: 3px;
+}
+
+@media (forced-colors: active) {
+  .code-area__layer {
+    display: none;
+  }
+  .code-area--colored .code-area__input {
+    color: FieldText;
+  }
+}

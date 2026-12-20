@@ -4,7 +4,16 @@
  */
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { describeError, reportError } from '@/bridge/reportError';
+import { api } from '@/bridge/api';
 import { Button } from '@/components/ui';
+
+/** Straight to the host: after an error like this nothing else of the UI is counted on. */
+function openLog(): void {
+  api.app
+    .info()
+    .then((i) => api.app.openPath(i.logFile))
+    .catch((e: unknown) => reportError('Could not open the app log', e));
+}
 
 interface State {
   error: unknown;
@@ -38,6 +47,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
               Reload the window
             </Button>
             <Button onClick={() => this.setState({ error: null })}>Try again</Button>
+            <Button onClick={openLog}>Open app log</Button>
           </div>
         </div>
       </div>

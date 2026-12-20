@@ -3,7 +3,7 @@
  * Dialog components are rendered by <DialogHost/> based on `dialog.type`.
  */
 import { create } from 'zustand';
-import type { ImportSource, SessionConfig, Snippet } from '@shared/types';
+import type { ImportSource, SessionConfig, Snippet, SnippetSyntax } from '@shared/types';
 import type { ChromeInsets } from '@shared/ipc';
 import { isMac } from '@shared/platform';
 
@@ -31,6 +31,8 @@ export type DialogState =
       message: string;
       /** Shown under the message as it is, in a monospace box (a command, a path). */
       details?: string;
+      /** Syntax colours of the details, when they are a command. */
+      detailsSyntax?: Exclude<SnippetSyntax, 'auto' | 'none'>;
       /** A checkbox under the message ("Don't ask again"); its state goes to onConfirm. */
       option?: string;
       confirmLabel?: string;
@@ -148,6 +150,7 @@ interface ConfirmOptions {
   title: string;
   message: string;
   details?: string;
+  detailsSyntax?: Exclude<SnippetSyntax, 'auto' | 'none'>;
   confirmLabel?: string;
   danger?: boolean;
 }

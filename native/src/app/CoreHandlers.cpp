@@ -250,7 +250,9 @@ void registerCoreHandlers(const CoreHandlerContext& c) {
         std::set<std::string> sessionIds;
         for (const auto& s : store.listSessionsJson()) sessionIds.insert(s.value("id", std::string()));
         const auto r = store.snippets().importDocument(doc, sessionIds);
-        return Json{{"path", *path}, {"added", r.added}, {"renamed", r.renamed}, {"skipped", r.skipped}};
+        Json shortcuts = Json::array();
+        for (const auto& [id, shortcut] : r.shortcuts) shortcuts.push_back(Json{{"id", id}, {"shortcut", shortcut}});
+        return Json{{"path", *path}, {"added", r.added}, {"renamed", r.renamed}, {"skipped", r.skipped}, {"shortcuts", std::move(shortcuts)}};
     });
 
     /* ---- credentials ---- */
@@ -336,6 +338,7 @@ void registerCoreHandlers(const CoreHandlerContext& c) {
                     {"node", ""},
                     {"platform", sys::osName()},
                     {"userDataDir", sys::fromPath(paths.dataDir)},
+                    {"logFile", sys::fromPath(paths.logsDir / kAppLogName)},
                     {"portable", paths.portable},
                     {"installChannel", sys::installChannel()},
                     {"updateChecks", updateChecks},
