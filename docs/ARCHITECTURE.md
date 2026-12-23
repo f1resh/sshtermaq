@@ -381,11 +381,12 @@ Saved commands that are typed into the active terminal (1.3.0). They live in the
   atomically; a corrupt file is set aside as for the other stores. The snippets have their own folder tree (empty
   folders are kept in `folders`). Path helpers shared with the session folders are in `store/FolderPaths.h`.
   - `normalize`: defaults, the name of a nameless snippet (its first line, cut to 40 characters), `pauseMs`
-    clamped to 50–10000, an unknown `syntax` is `auto`.
+    clamped to 50–10000, an unknown `syntax` is `auto`, `variables` (`[{name, value, ask}]`) without nameless or
+    repeated ones.
   - Session tags: `sessionIds` and `sessionFolders` (a folder tags its subfolders too). `Store` keeps them in step
     with the sessions: a renamed session folder renames the tag, a deleted session or folder removes it.
   - Export / import: `{"format": "sshtermaq-snippets", version, exportedAt, snippets, folders}`. Import gives every
-    snippet a new id, skips one that is already there (same folder, name and text), names a clash "Name (2)" and drops
+    snippet a new id, skips one that is already there (same folder, name, text and variables), names a clash "Name (2)" and drops
     tags of sessions this computer doesn't have. Not part of the sessions' JSON backup. Shortcuts are not stored by
     an import but handed back (`shortcuts: [{id, shortcut}]`): only the UI knows the commands' key bindings, so it
     gives the snippets those that are free (`assignImported`).
@@ -394,8 +395,12 @@ Saved commands that are typed into the active terminal (1.3.0). They live in the
   `snippets:onChanged`.
 - UI: `ui/src/components/snippets/`.
   - `snippetModel.ts` (pure, unit-tested): placeholders (`{{host}}`, `{{user}}`, `{{port}}`, `{{session}}`, asked
-    `{{?Name}}` / `{{?Name:default}}`), the writes of a run, the panes it reaches, why it can't run, tags, the
+    `{{?Name}}` / `{{?Name:default}}`), variables, the writes of a run, the panes it reaches, why it can't run, tags, the
     password warning and the tree.
+  - Variables: `{{name}}` in the text stands for the value of the snippet's variable `name`. One without a value (and
+    without "Ask each time"), and anything else in double braces, is typed as written: Docker, Ansible and Helm use the
+    same braces. The text says which there are; `VariablesEditor.tsx` shows a row for each name in it and stores only
+    those with a value or the tick.
   - `shortcuts.ts` (pure, unit-tested): a snippet's `shortcut` is a chord of `commands/chords.ts`, stored with the
     snippet. What it may be (not a command's, another snippet's, the system's or one for typing), the next free one of
     Alt+Shift+1..9 (macOS ⌥⌘1..9; an import turns one into the other). `installKeybindings` looks for a snippet when no
@@ -410,7 +415,8 @@ Saved commands that are typed into the active terminal (1.3.0). They live in the
     and local echo are the connection's, as for typing.
   - `SnippetsView.tsx` is the sidebar's second list (Sessions | Snippets, `useUi.sidebarView`); the list, the
     "This session" filter and collapsed folders are remembered in `state.json` (`sidebar.view`,
-    `snippets.onlySession`, `snippets.collapsed`). `SnippetEditor.tsx`, `SnippetValuesDialog.tsx`; the store is
+    `snippets.onlySession`, `snippets.collapsed`). A row's arrow shows the whole text under it (`SnippetText`); which
+    ones are open is kept for the window only (`useOpenedSnippets`). `SnippetEditor.tsx`, `SnippetValuesDialog.tsx`; the store is
     `useSnippets` in `store/data.ts`. The command palette lists snippets as "Snippet: <name>".
   - Mock backend: `bridge/mock/snippets.ts`.
 

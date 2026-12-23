@@ -128,6 +128,33 @@
   font-size: var(--fs-sm);
 }
 
+/* ---- variables ---- */
+
+.snippet-vars__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.snippet-vars__row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto 26px;
+  gap: 2px 8px;
+  align-items: center;
+}
+.snippet-vars__name,
+.snippet-vars__value {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+.snippet-vars__note {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.snippet-vars__note--error {
+  color: var(--danger);
+}
+
 /* ---- the list ---- */
 
 .snippets__key {
@@ -144,6 +171,65 @@
 }
 .snippets__key + .snippets__tag {
   margin-left: 6px;
+}
+/* The whole height of the row and a little wider than the arrow, so a near miss does not run the snippet. */
+.snippets__arrow {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  width: 22px;
+  margin: 0 -7px 0 -4px;
+  border-radius: var(--radius-sm);
+  cursor: default;
+}
+.snippets__arrow:hover .tree-row__chevron {
+  color: var(--text);
+}
+
+/* ---- the opened text ---- */
+
+.snippets__text {
+  margin: 1px 4px 6px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  overflow: hidden;
+  cursor: text;
+  user-select: text;
+}
+.snippets__code {
+  margin: 0;
+  padding: 6px 8px;
+  /* 12 lines, then it scrolls. */
+  max-height: calc(12 * 1.5em + 12px);
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.snippets__code:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.snippets__note {
+  padding: 5px 8px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.snippets__vars {
+  font-family: var(--font-mono);
+}
+.snippets__vars span {
+  color: var(--text);
 }
 
 /* ---- shortcut ---- */

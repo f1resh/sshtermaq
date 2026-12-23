@@ -34,6 +34,28 @@ export const useSnippetFolders = create<CollapsedState>((set, get) => ({
   }
 }));
 
+/** Snippets whose text is shown in the list, by id. For this window only: all are closed after a restart. */
+interface OpenedState {
+  opened: ReadonlySet<string>;
+  setOpened(id: string, value: boolean): void;
+  closeAll(): void;
+}
+
+export const useOpenedSnippets = create<OpenedState>((set, get) => ({
+  opened: new Set(),
+  setOpened(id, value) {
+    const prev = get().opened;
+    if (prev.has(id) === value) return;
+    const next = new Set(prev);
+    if (value) next.add(id);
+    else next.delete(id);
+    set({ opened: next });
+  },
+  closeAll() {
+    if (get().opened.size) set({ opened: new Set() });
+  }
+}));
+
 let started = false;
 
 export function initSnippetsViewState(): void {

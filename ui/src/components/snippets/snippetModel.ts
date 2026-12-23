@@ -3,7 +3,7 @@
  * run, session tags, the password warning, and the snippets tree of the sidebar's Snippets list.
  */
 import { normalizeFolder, sessionLabel } from '@shared/defaults';
-import type { Snippet } from '@shared/types';
+import type { Snippet, SnippetVariable } from '@shared/types';
 import type { PaneState, TabState } from '@/store/workspace';
 import { paneIdsOf } from '@/store/workspace';
 
@@ -15,10 +15,12 @@ import { paneIdsOf } from '@/store/workspace';
 export const BUILTIN_PLACEHOLDERS = ['host', 'user', 'port', 'session'] as const;
 export type BuiltinPlaceholder = (typeof BUILTIN_PLACEHOLDERS)[number];
 
-/** A value asked for when the snippet runs: {{?Name}} or {{?Name:default}}. */
+/** A value asked for when the snippet runs: {{?Name}}, {{?Name:default}}, or a variable that asks. */
 export interface SnippetParam {
   name: string;
   defaultValue: string;
+  /** A variable's own value: offered each time, instead of what was typed last. */
+  preset?: boolean;
 }
 
 /**
@@ -29,16 +31,29 @@ const PLACEHOLDER = /\{\{\s*(\?)?\s*([^{}:]*?)\s*(?::([^{}]*))?\}\}/g;
 
 const isBuiltin = (name: string): name is BuiltinPlaceholder => (BUILTIN_PLACEHOLDERS as readonly string[]).includes(name.toLowerCase());
 
-/** The asked values of a text, once each (first default wins), in order of appearance. */
-export function snippetParams(text: string): SnippetParam[] {
+/** Names that look like secrets: a password field, never offered again, not shown in the list. */
+export const isSecretName = (name: string) => /pass|secret|token|key/i.test(name);
+
+/** The variable a placeholder stands for: {{name}}, without a default, not one of the session's. */
+const variableOf = (variables: readonly SnippetVariable[], name: string, def: string | undefined) =>
+  def === undefined && !isBuiltin(name) ? variables.find((v) => v.name === name) : undefined;
+
+/**
+ * The asked values of a text, once each (first default wins), in order of appearance. With `ctx`, a variable's value is
+ * offered with the session's placeholders filled in.
+ */
+export function snippetParams(text: string, variables: readonly SnippetVariable[] = [], ctx?: PlaceholderContext): SnippetParam[] {
   const out: SnippetParam[] = [];
   for (const m of text.matchAll(PLACEHOLDER)) {
     const [, ask, name, def] = m;
-    if (!ask || !name) continue;
+    if (!name) continue;
+    const variable = ask ? undefined : variableOf(variables, name, def);
+    if (!ask && !variable?.ask) continue;
     const existing = out.find((p) => p.name === name);
-    const value = def?.trim() ?? '';
-    if (!existing) out.push({ name, defaultValue: value });
-    else if (!existing.defaultValue && value) existing.defaultValue = value;
+    const value = variable ? (ctx ? fillSession(variable.value, ctx) : variable.value) : (def?.trim() ?? '');
+    const preset = !!variable && !!value;
+    if (!existing) out.push(preset ? { name, defaultValue: value, preset } : { name, defaultValue: value });
+    else if (preset || (!existing.defaultValue && value)) Object.assign(existing, { defaultValue: value }, preset && { preset });
   }
   return out;
 }
@@ -57,15 +72,73 @@ export function placeholderContext(pane: Pick<PaneState, 'session'>): Placeholde
   };
 }
 
+const sessionValue = (ctx: PlaceholderContext, name: string, def: string | undefined) =>
+  ctx[name.toLowerCase() as BuiltinPlaceholder] || (def?.trim() ?? '');
+
+/** Only {{host}} etc. filled in: for a variable's value ("https://{{host}}:8444"). */
+const fillSession = (text: string, ctx: PlaceholderContext) =>
+  text.replace(PLACEHOLDER, (whole, ask: string | undefined, name: string, def: string | undefined) => (!ask && isBuiltin(name) ? sessionValue(ctx, name, def) : whole));
+
 /**
- * The text with placeholders filled; an unknown {{…}} (not a built-in, not asked) stays as written. A built-in may
- * carry a default for sessions without that value: {{user:root}}.
+ * The text with placeholders filled; an unknown {{…}} (not a built-in, not asked, no variable with a value) stays as
+ * written: other programs use the same braces. A built-in may carry a default for sessions without that value:
+ * {{user:root}}. What is filled in is not looked through again.
  */
-export function fillSnippet(text: string, ctx: PlaceholderContext, values: Record<string, string>): string {
+export function fillSnippet(text: string, ctx: PlaceholderContext, values: Record<string, string>, variables: readonly SnippetVariable[] = []): string {
   return text.replace(PLACEHOLDER, (whole, ask: string | undefined, name: string, def: string | undefined) => {
     if (ask) return name ? (values[name] ?? def?.trim() ?? '') : whole;
-    return isBuiltin(name) ? ctx[name.toLowerCase() as BuiltinPlaceholder] || (def?.trim() ?? '') : whole;
+    if (isBuiltin(name)) return sessionValue(ctx, name, def);
+    const variable = variableOf(variables, name, def);
+    if (variable?.ask) return values[name] ?? fillSession(variable.value, ctx);
+    return variable?.value ? fillSession(variable.value, ctx) : whole;
   });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Variables                                                                   */
+/* -------------------------------------------------------------------------- */
+
+const VARIABLE_NAME = /^[\p{L}_][\p{L}\p{N}_-]*$/u;
+
+/** A row of the editor's Variables: stored, or only seen in the text so far. */
+export interface VariableRow extends SnippetVariable {
+  /** The text has {{name}}. */
+  used: boolean;
+}
+
+/** The {{name}}s of the text in order, then the variables it does not use. Names no variable can have are left out. */
+export function variableRows(text: string, variables: readonly SnippetVariable[]): VariableRow[] {
+  const rows: VariableRow[] = [];
+  for (const [, ask, name, def] of text.matchAll(PLACEHOLDER)) {
+    if (ask || def !== undefined || isBuiltin(name) || !VARIABLE_NAME.test(name) || rows.some((r) => r.name === name)) continue;
+    rows.push({ ...(variables.find((v) => v.name === name) ?? { name, value: '', ask: false }), used: true });
+  }
+  return [...rows, ...variables.filter((v) => !rows.some((r) => r.name === v.name)).map((v) => ({ ...v, used: false }))];
+}
+
+/** Why a variable can't be called `name`; `others` are the names of the other ones. */
+export function variableNameError(name: string, others: readonly string[]): string | null {
+  if (!name) return 'Enter a name';
+  if (isBuiltin(name)) return `{{${name.toLowerCase()}}} is filled in from the session`;
+  if (!VARIABLE_NAME.test(name)) return 'Letters, digits, _ and -; not a digit first';
+  if (others.includes(name)) return 'There is already a variable with this name';
+  return null;
+}
+
+/** The text with every {{from}} written {{to}}. */
+export const renameInText = (text: string, from: string, to: string) =>
+  text.replace(PLACEHOLDER, (whole, ask: string | undefined, name: string, def: string | undefined) => (!ask && def === undefined && name === from ? `{{${to}}}` : whole));
+
+/**
+ * "Add variable": {{name}} (a free name) instead of the selected part of the text, which becomes its value; without a
+ * selection, or one a value can't be, at the end of it.
+ */
+export function insertVariable(text: string, start: number, end: number, taken: readonly string[]): { text: string; variable: SnippetVariable } {
+  let name = 'name';
+  for (let i = 2; taken.includes(name); i++) name = `name${i}`;
+  const picked = text.slice(start, end);
+  const value = /[\r\n{}]/.test(picked) || !picked.trim() ? '' : picked;
+  return { text: `${text.slice(0, value ? start : end)}{{${name}}}${text.slice(end)}`, variable: { name, value, ask: false } };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -141,9 +214,12 @@ const SECRET_PATTERNS = [
   /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i
 ];
 
-/** True when the text looks like it holds a password (asked placeholders don't count). */
-export function looksLikeSecret(text: string): boolean {
-  const plain = text.replace(PLACEHOLDER, (whole, ask: string | undefined) => (ask ? '' : whole));
+/** True when the text or a variable looks like it holds a password (asked placeholders and empty variables don't count). */
+export function looksLikeSecret(text: string, variables: readonly SnippetVariable[] = []): boolean {
+  if (variables.some((v) => v.value && isSecretName(v.name))) return true;
+  const plain = text.replace(PLACEHOLDER, (whole, ask: string | undefined, name: string, def: string | undefined) =>
+    ask ? '' : (variableOf(variables, name, def)?.value ?? whole)
+  );
   return SECRET_PATTERNS.some((re) => re.test(plain));
 }
 
@@ -167,10 +243,10 @@ export type SnippetRow =
 export const snippetFolderKey = (path: string) => `f:${path}`;
 export const snippetKey = (id: string) => `n:${id}`;
 
-/** Every search token appears in the name, text, note or folder. */
+/** Every search token appears in the name, text, variables, note or folder. */
 export function snippetMatches(s: Snippet, tokens: string[]): boolean {
   if (!tokens.length) return true;
-  const h = [s.name, s.text, s.note, s.folder].join('\n').toLowerCase();
+  const h = [s.name, s.text, s.note, s.folder, ...s.variables.flatMap((v) => [v.name, v.value])].join('\n').toLowerCase();
   return tokens.every((t) => h.includes(t));
 }
 

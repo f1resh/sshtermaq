@@ -137,7 +137,7 @@ export function registerSnippetsMocks(ctx: MockContext): void {
     const sessionIds = new Set(mockDb.sessions.map((s) => s.id));
     for (const raw of doc.snippets) {
       const s = normalizeSnippet(raw);
-      if (list().some((e) => key(e.folder, e.name) === key(s.folder, s.name) && e.text === s.text)) {
+      if (list().some((e) => key(e.folder, e.name) === key(s.folder, s.name) && e.text === s.text && JSON.stringify(e.variables) === JSON.stringify(s.variables))) {
         r.skipped++;
         continue;
       }

@@ -1141,7 +1141,9 @@ TEST_CASE("snippets: save normalizes, keeps unknown fields, persists and notifie
 
         Json in = {{"name", "  Restart nginx "}, {"text", "sudo systemctl restart nginx"}, {"folder", "/Web//Servers/"},
                    {"pauseMs", 5}, {"sessionIds", Json::array({"a", "", "a", 3})}, {"sessionFolders", Json::array({"/Prod/", "Prod"})},
-                   {"enter", "yes"}, {"shortcut", " Alt+Shift+1 "}, {"syntax", "cobol"}, {"future", Json{{"x", 1}}}};
+                   {"enter", "yes"}, {"shortcut", " Alt+Shift+1 "}, {"syntax", "cobol"}, {"future", Json{{"x", 1}}},
+                   {"variables", Json::array({Json{{"name", " GAME "}, {"value", " big "}, {"ask", true}}, Json{{"name", "GAME"}, {"value", "2"}},
+                                              Json{{"name", "port"}, {"value", 7}, {"ask", "yes"}}, Json{{"value", "nameless"}}, 5})}};
         Json saved = store.snippets().save(in);
         REQUIRE(changes == 1);
         REQUIRE_FALSE(saved["id"].get<std::string>().empty());
@@ -1156,6 +1158,8 @@ TEST_CASE("snippets: save normalizes, keeps unknown fields, persists and notifie
         REQUIRE(saved["sessionIds"] == Json::array({"a"}));
         REQUIRE(saved["sessionFolders"] == Json::array({"Prod"}));
         REQUIRE(saved["future"]["x"] == 1);
+        REQUIRE(saved["variables"] == Json::array({Json{{"name", "GAME"}, {"value", " big "}, {"ask", true}},  // the value as it is
+                                                   Json{{"name", "port"}, {"value", ""}, {"ask", false}}}));
         REQUIRE(saved["createdAt"].get<int64_t>() > 0);
 
         // Update keeps createdAt; a nameless snippet is named after its first line.
@@ -1171,6 +1175,7 @@ TEST_CASE("snippets: save normalizes, keeps unknown fields, persists and notifie
         REQUIRE(updated["shortcut"] == "");
         Json nameless = store.snippets().save(Json{{"text", "\n   df -h   \nfree -m"}});
         REQUIRE(nameless["name"] == "df -h");
+        REQUIRE(nameless["variables"] == Json::array());
         REQUIRE(store.snippets().listJson()["folders"] == Json::array({"Web", "Web/Servers"}));
         REQUIRE_THROWS(store.snippets().save(Json::array()));
     }
@@ -1179,6 +1184,7 @@ TEST_CASE("snippets: save normalizes, keeps unknown fields, persists and notifie
     Json list = again.snippets().listJson();
     REQUIRE(list["snippets"].size() == 2);
     REQUIRE(list["snippets"][0]["future"]["x"] == 1);
+    REQUIRE(list["snippets"][0]["variables"][0]["value"] == " big ");
     REQUIRE(sys::readFile(tmp.path() / "snippets.json")->find("\"version\": 1") != std::string::npos);
 }
 
@@ -1293,6 +1299,7 @@ TEST_CASE("snippets: export and import (new ids, renamed, skipped, unknown sessi
     a["sessionFolders"] = Json::array({"Prod"});
     a["shortcut"] = "Alt+Shift+1";
     a["syntax"] = "cmd";
+    a["variables"] = Json::array({Json{{"name", "disk"}, {"value", "/dev/sda"}, {"ask", false}}});
     sn.saveMany(Json::array({a, snippetDoc("b", "Load", "Ops", "uptime")}));
     sn.createFolder("Empty");
 
@@ -1323,6 +1330,7 @@ TEST_CASE("snippets: export and import (new ids, renamed, skipped, unknown sessi
             REQUIRE(s["id"] == r.shortcuts[0].first);
             REQUIRE(s["shortcut"] == "");
             REQUIRE(s["syntax"] == "cmd");
+            REQUIRE(s["variables"] == a["variables"]);
         }
 
     // Again: identical ones are skipped; a changed text under a taken name is added as "<name> (2)".
@@ -1336,6 +1344,13 @@ TEST_CASE("snippets: export and import (new ids, renamed, skipped, unknown sessi
     list = target.snippets().listJson();
     for (const auto& s : list["snippets"]) renamed = renamed || s["name"] == "Load (2)";
     REQUIRE(renamed);
+
+    // The same text with another value is another snippet.
+    Json other_value = sn.exportDocument({"a"});
+    other_value["snippets"][0]["variables"][0]["value"] = "/dev/sdb";
+    r = target.snippets().importDocument(other_value, {});
+    REQUIRE(r.added == 1);
+    REQUIRE(r.renamed == 1);
 
     REQUIRE_THROWS_AS(target.snippets().importDocument(Json{{"format", "sshtermaq-sessions"}, {"sessions", Json::array()}}, {}),
                       std::runtime_error);

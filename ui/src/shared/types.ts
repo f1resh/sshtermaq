@@ -423,7 +423,7 @@ export type SnippetSyntax = 'auto' | 'sh' | 'powershell' | 'cmd' | 'none';
 export interface Snippet {
   id: string;
   name: string;
-  /** One or more lines; placeholders {{host}} {{user}} {{port}} {{session}} {{?Name}} {{?Name:default}}. */
+  /** One or more lines; placeholders {{host}} {{user}} {{port}} {{session}} {{?Name}} {{?Name:default}}, {{name}} of `variables`. */
   text: string;
   /** Folder of the snippets tree ("a/b"; "" = root). */
   folder: string;
@@ -440,11 +440,21 @@ export interface Snippet {
   shortcut: string;
   /** Language of the syntax colours ('auto': told from the text, then from the tagged sessions). */
   syntax: SnippetSyntax;
+  /** What {{name}} in the text stands for. */
+  variables: SnippetVariable[];
   /** Session tags: saved session ids, and session folder paths (subfolders included). */
   sessionIds: string[];
   sessionFolders: string[];
   createdAt: number;
   updatedAt: number;
+}
+
+export interface SnippetVariable {
+  name: string;
+  /** '' without `ask`: {{name}} is typed as written. */
+  value: string;
+  /** Ask each time the snippet runs, with the value filled in. */
+  ask: boolean;
 }
 
 export interface SnippetList {

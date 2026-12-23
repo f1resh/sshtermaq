@@ -14,6 +14,7 @@ import type { Snippet, SnippetImportResult } from '@shared/types';
 import {
   fillSnippet,
   freeSnippetName,
+  isSecretName,
   placeholderContext,
   runBlocker,
   runTargets,
@@ -38,12 +39,10 @@ export function runPane(): PaneState | undefined {
   return getActivePane();
 }
 
-/** Values typed for {{?Name}} in this window, per snippet: offered again next time (never saved). */
+/** Values typed for {{?Name}} (and variables without a value that ask) in this window, per snippet: offered again next time (never saved). */
 const lastValues = new Map<string, Record<string, string>>();
 
-const SECRET_NAME = /pass|secret|token|key/i;
-
-/** Asks for the snippet's {{?Name}} values in one dialog; null when cancelled. */
+/** Asks for the snippet's {{?Name}} values and its variables that ask in one dialog; null when cancelled. */
 export function askSnippetValues(snippet: Snippet, params: SnippetParam[], confirmLabel: string): Promise<Record<string, string> | null> {
   const last = lastValues.get(snippet.id) ?? {};
   return new Promise((resolve) => {
@@ -60,15 +59,15 @@ export function askSnippetValues(snippet: Snippet, params: SnippetParam[], confi
       title: snippet.name,
       confirmLabel,
       fields: params.map((p) => {
-        const secret = SECRET_NAME.test(p.name);
-        return { name: p.name, secret, value: secret ? p.defaultValue : (last[p.name] ?? p.defaultValue) };
+        const secret = isSecretName(p.name);
+        return { name: p.name, secret, value: secret || p.preset ? p.defaultValue : (last[p.name] ?? p.defaultValue) };
       }),
       onSubmit: (values) => {
         done = true;
         unsub();
         lastValues.set(
           snippet.id,
-          Object.fromEntries(Object.entries(values).filter(([name]) => !SECRET_NAME.test(name)))
+          Object.fromEntries(Object.entries(values).filter(([name]) => !isSecretName(name)))
         );
         resolve(values);
       }
@@ -92,14 +91,15 @@ export async function runSnippet(snippet: Snippet, opts: RunOptions = {}): Promi
   }
   const enter = snippet.enter && !opts.insert;
   const verb = enter ? 'Run' : 'Insert';
-  const params = snippetParams(snippet.text);
+  const ctx = placeholderContext(pane);
+  const params = snippetParams(snippet.text, snippet.variables, ctx);
   let values: Record<string, string> = {};
   if (params.length) {
     const asked = await askSnippetValues(snippet, params, snippet.confirm ? 'Next' : verb);
     if (!asked) return false;
     values = asked;
   }
-  const text = fillSnippet(snippet.text, placeholderContext(pane), values);
+  const text = fillSnippet(snippet.text, ctx, values, snippet.variables);
   if (snippet.confirm) {
     const ws = useWorkspace.getState();
     const targets = runTargets(pane, ws.tabs.find((t) => t.id === pane.tabId), ws.panes, !!opts.allPanes);

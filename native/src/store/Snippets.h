@@ -2,8 +2,9 @@
 // Saved snippets (commands run in a terminal from the sidebar), persisted as snippets.json:
 //   { "version": 1, "snippets": [Snippet JSON...], "folders": ["a", "a/b"] }
 // A snippet is stored as the UI's JSON document (fields unknown to C++ survive); known fields are repaired on load
-// and save: id, name, text, folder, enter, confirm, pauseEnabled, pauseMs, note, shortcut, syntax, sessionIds,
-// sessionFolders, createdAt, updatedAt.
+// and save: id, name, text, folder, enter, confirm, pauseEnabled, pauseMs, note, shortcut, syntax, variables,
+// sessionIds, sessionFolders, createdAt, updatedAt.
+// variables: [{ "name", "value", "ask" }], what {{name}} in the text stands for; the UI fills them in.
 // shortcut is a key combination as the UI writes it ("Alt+Shift+1"; "" = none). Which ones are free is the UI's
 // business (it knows the commands' key bindings), so an import hands them back instead of storing them.
 // Session tags (sessionIds: saved session ids; sessionFolders: session folder paths) follow the sessions: Store calls
@@ -55,7 +56,7 @@ public:
     struct ImportResult {
         int added = 0;
         int renamed = 0;  // added under "<name> (2)": the folder already had a different snippet of that name
-        int skipped = 0;  // identical to one already here (same folder, name and text)
+        int skipped = 0;  // identical to one already here (same folder, name, text and variables)
         /** Shortcuts the added snippets had in the file (new id, shortcut); they are stored without one. */
         std::vector<std::pair<std::string, std::string>> shortcuts;
     };

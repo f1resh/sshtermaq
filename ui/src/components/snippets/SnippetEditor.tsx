@@ -1,9 +1,9 @@
 /**
- * Snippet editor (useUi dialog 'snippetEditor'): name, folder, the text with its placeholders, Enter after the last
+ * Snippet editor (useUi dialog 'snippetEditor'): name, folder, the text with its placeholders and variables, Enter after the last
  * line, its syntax colours and shortcut, "Ask before running", the pause between lines, session tags and a note.
  * Snippets are plain text on disk: the editor says so and warns when the text looks like it holds a password.
  */
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { FolderTree, SquareChevronRight, X } from 'lucide-react';
 import { Button, Modal, NumberInput, Select, Switch, TextArea, TextInput } from '@/components/ui';
 import { Callout, ComboInput, FieldGrid, FormField, Section, ToggleRow, type ComboOption } from '@/components/dialogs/common/controls';
@@ -16,6 +16,7 @@ import { ShortcutField } from './ShortcutField';
 import { looksLikeSecret, snippetParams } from './snippetModel';
 import { SYNTAX_NAMES, detectSyntax, snippetLanguage, taggedSessions } from './syntax';
 import { CodeArea } from './SyntaxText';
+import { VariablesEditor } from './VariablesEditor';
 import './snippets.css';
 
 export type SnippetEditorState = Extract<DialogState, { type: 'snippetEditor' }>;
@@ -34,11 +35,20 @@ export function SnippetEditor({ dialog, onClose }: { dialog: SnippetEditorState;
   const set = (patch: Partial<Snippet>) => setDraft((d) => ({ ...d, ...patch }));
 
   const textError = !draft.text.trim() ? 'Write the command to send' : null;
-  const secret = looksLikeSecret(draft.text);
+  const secret = looksLikeSecret(draft.text, draft.variables);
   const asked = useMemo(() => snippetParams(draft.text), [draft.text]);
   const folderOptions: ComboOption[] = snippetFolders.map((f) => ({ value: f }));
   const folderNorm = normalizeFolder(draft.folder);
   const newFolder = !!folderNorm && !snippetFolders.includes(folderNorm);
+
+  /* ---- variables ---- */
+  const textSeen = useRef(false);   // the command had the focus: its cursor is where the user left it
+  const selection = () => {
+    const el = document.getElementById(ids.text) as HTMLTextAreaElement;
+    // Its own text: a stored \r\n is one character there.
+    const end = el.value.length;
+    return textSeen.current ? { text: el.value, start: el.selectionStart, end: el.selectionEnd } : { text: el.value, start: end, end };
+  };
 
   /* ---- syntax ---- */
   const tagged = useMemo(() => taggedSessions(draft, sessions), [draft.sessionIds, draft.sessionFolders, sessions]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -72,7 +82,7 @@ export function SnippetEditor({ dialog, onClose }: { dialog: SnippetEditorState;
     setTouched(true);
     if (textError || saving) return;
     setSaving(true);
-    const stored = await saveSnippet({ ...draft, name: draft.name.trim(), folder: folderNorm });
+    const stored = await saveSnippet({ ...draft, name: draft.name.trim(), folder: folderNorm, variables: draft.variables.filter((v) => v.value || v.ask) });
     setSaving(false);
     if (stored) onClose();
   };
@@ -129,6 +139,7 @@ export function SnippetEditor({ dialog, onClose }: { dialog: SnippetEditorState;
                 className="snippet-editor__text"
                 value={draft.text}
                 onChange={(v) => set({ text: v })}
+                onFocus={() => (textSeen.current = true)}
                 rows={6}
                 placeholder={'sudo systemctl restart nginx\nsystemctl status nginx --no-pager'}
                 onKeyDown={(e) => {
@@ -140,6 +151,7 @@ export function SnippetEditor({ dialog, onClose }: { dialog: SnippetEditorState;
                 }}
               />
             </FormField>
+            <VariablesEditor text={draft.text} variables={draft.variables} onChange={set} selection={selection} />
             <FormField
               label="Syntax"
               htmlFor={ids.syntax}
@@ -157,7 +169,7 @@ export function SnippetEditor({ dialog, onClose }: { dialog: SnippetEditorState;
           </FieldGrid>
           {secret && (
             <Callout tone="warning" title="This looks like a password">
-              Snippets are saved as plain text. Use <code>{'{{?Password}}'}</code> to be asked for it when the snippet runs.
+              Snippets are saved as plain text. Use <code>{'{{?Password}}'}</code>, or a variable with “Ask each time” and no value, to be asked for it when the snippet runs.
             </Callout>
           )}
         </Section>

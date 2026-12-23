@@ -6,13 +6,17 @@ import {
   fillSnippet,
   flattenSnippetTree,
   freeSnippetName,
+  insertVariable,
   looksLikeSecret,
   placeholderContext,
+  renameInText,
   runBlocker,
   runTargets,
   snippetChunks,
   snippetParams,
-  taggedFor
+  taggedFor,
+  variableNameError,
+  variableRows
 } from './snippetModel';
 
 function pane(id: string, patch: Partial<PaneState> = {}): PaneState {
@@ -58,6 +62,60 @@ describe('placeholders', () => {
     const local = pane('b', { session: createDefaultSession({ protocol: 'local', host: 'ignored', name: '', port: 0 }) });
     expect(placeholderContext(local).host).toBe('');
     expect(placeholderContext(local).port).toBe('');
+  });
+});
+
+describe('variables', () => {
+  const v = (name: string, value = '', ask = false) => ({ name, value, ask });
+
+  it('fills in {{name}} everywhere; without a value, and in other programs\u2019 braces, it stays as written', () => {
+    const text = 'run {{GAME}} /srv/{{ GAME }}/x {{GAME}}_server';
+    expect(fillSnippet(text, ctx, {}, [v('GAME', 'big')])).toBe('run big /srv/big/x big_server');
+    expect(fillSnippet(text, ctx, {}, [v('GAME')])).toBe(text);
+    const others = "docker ps --format '{{.Names}}' {{ item }} {{game}} {{GAME:x}} ${{ secrets.GAME }}";
+    expect(fillSnippet(others, ctx, {}, [v('GAME', 'big')])).toBe(others);
+    expect(fillSnippet('echo {{A}}', ctx, {}, [v('A', "$& $1 '$HOME'")])).toBe("echo $& $1 '$HOME'");
+  });
+
+  it('a value may use the session\u2019s placeholders, not other variables; the session\u2019s names win', () => {
+    const vars = [v('URL', 'https://{{host}}:8444/{{B}}'), v('B', 'b'), v('host', 'mine')];
+    expect(fillSnippet('{{URL}} {{B}} {{host}}', ctx, {}, vars)).toBe('https://h.example:8444/{{B}} b h.example');
+  });
+
+  it('asks for those that ask and are used, with their value', () => {
+    const vars = [v('GAME', 'big-{{host}}', true), v('B', 'b'), v('C', '', true), v('gone', 'x', true)];
+    expect(snippetParams('{{B}} {{C}} {{GAME}} {{?D:4}} {{GAME}}', vars, ctx)).toEqual([
+      { name: 'C', defaultValue: '' },
+      { name: 'GAME', defaultValue: 'big-h.example', preset: true },
+      { name: 'D', defaultValue: '4' }
+    ]);
+    expect(fillSnippet('{{B}} {{C}}. {{GAME}}', ctx, { C: '', GAME: '{{B}}' }, vars)).toBe('b . {{B}}');
+    // {{?GAME}} and {{GAME}}: one question.
+    expect(snippetParams('{{?GAME:x}} {{GAME}}', [v('GAME', 'big', true)], ctx)).toEqual([{ name: 'GAME', defaultValue: 'big', preset: true }]);
+  });
+
+  it('rows: the names in the text in order, then the unused ones', () => {
+    const rows = variableRows("{{b}} {{a}} {{b}} {{host}} {{?ask}} {{c:1}} {{.Names}} {{ x.y }} {{Имя}} {{}}", [v('a', '1'), v('old', '2')]);
+    expect(rows.map((r) => [r.name, r.value, r.used])).toEqual([['b', '', true], ['a', '1', true], ['Имя', '', true], ['old', '2', false]]);
+  });
+
+  it('names, renaming, adding', () => {
+    expect(variableNameError('GAME_NAME-2', ['a'])).toBeNull();
+    expect(variableNameError('Host', [])).toBe('{{host}} is filled in from the session');
+    expect(variableNameError('a', ['a'])).toMatch(/already/);
+    for (const bad of ['2a', 'a b', 'a.b', 'a}', '?a']) expect(variableNameError(bad, [])).toMatch(/Letters/);
+    expect(variableNameError('', [])).toBe('Enter a name');
+    expect(renameInText('{{a}} {{ a }} {{?a}} {{a:1}} {{ab}}', 'a', 'z')).toBe('{{z}} {{z}} {{?a}} {{a:1}} {{ab}}');
+
+    expect(insertVariable('run big now', 4, 7, [])).toEqual({ text: 'run {{name}} now', variable: v('name', 'big') });
+    expect(insertVariable('run ', 4, 4, ['name'])).toEqual({ text: 'run {{name2}}', variable: v('name2') });
+    expect(insertVariable('a\nb', 0, 3, [])).toEqual({ text: 'a\nb{{name}}', variable: v('name') });
+  });
+
+  it('a password in a variable is noticed, one that is asked for is not', () => {
+    expect(looksLikeSecret('login {{Password}}', [v('Password', 'hunter2')])).toBe(true);
+    expect(looksLikeSecret('mysql -u root -p{{PW}} db', [v('PW', 'hunter2')])).toBe(true);
+    expect(looksLikeSecret('mysql -u root -p{{PW}} db', [v('PW', '', true)])).toBe(false);
   });
 });
 

@@ -1,5 +1,5 @@
 import { isMac } from './platform';
-import type { AppSettings, CommandId, LocalShellInfo, PortForward, Protocol, SessionConfig, Snippet } from './types';
+import type { AppSettings, CommandId, LocalShellInfo, PortForward, Protocol, SessionConfig, Snippet, SnippetVariable } from './types';
 
 export const APP_NAME = 'SSHTermaq';
 
@@ -194,12 +194,25 @@ export function createSnippet(overrides: Partial<Snippet> = {}): Snippet {
     note: '',
     shortcut: '',
     syntax: 'auto',
+    variables: [],
     sessionIds: [],
     sessionFolders: [],
     createdAt: 0,
     updatedAt: 0,
     ...overrides
   };
+}
+
+/** Nameless ones dropped, the first of a name kept (as the native store does). */
+function normalizeVariables(raw: unknown): SnippetVariable[] {
+  const out: SnippetVariable[] = [];
+  for (const v of Array.isArray(raw) ? raw : []) {
+    if (!isPlainObject(v)) continue;
+    const { name, value, ask } = v as Partial<Record<keyof SnippetVariable, unknown>>;
+    const n = typeof name === 'string' ? name.trim() : '';
+    if (n && !out.some((x) => x.name === n)) out.push({ name: n, value: typeof value === 'string' ? value : '', ask: ask === true });
+  }
+  return out;
 }
 
 /** A stored snippet with every field (as the host's Snippets::normalize, for the mock and older data). */
@@ -223,6 +236,7 @@ export function normalizeSnippet(raw: unknown): Snippet {
     note: str(r.note),
     shortcut: str(r.shortcut).trim(),
     syntax: SNIPPET_SYNTAXES.find((x) => x === r.syntax) ?? 'auto',
+    variables: normalizeVariables(r.variables),
     sessionIds: strings(r.sessionIds),
     sessionFolders: [...new Set(strings(r.sessionFolders).map(normalizeFolder).filter(Boolean))],
     createdAt: typeof r.createdAt === 'number' ? r.createdAt : 0,

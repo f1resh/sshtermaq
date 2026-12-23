@@ -2,15 +2,17 @@
  * The sidebar's Snippets list: search (name, text, note), the "This session" filter (snippets tagged for the active
  * tab's saved session), one tree of the snippets' own folders with drag & drop, keyboard navigation and context
  * menus. Click runs a snippet in the active pane, Shift+click inserts it without Enter, Ctrl+click (⌘ on macOS) runs
- * it in every pane of the tab.
+ * it in every pane of the tab. A row's arrow shows the snippet's whole text under it (SnippetText); neither runs it.
  */
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   ChevronRight,
   ChevronsDownUp,
   Columns2,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   Folder,
   FolderInput,
   FolderOpen,
@@ -28,8 +30,9 @@ import {
 } from 'lucide-react';
 import { Button, IconButton, Kbd, cx, showContextMenu, type MenuItem } from '@/components/ui';
 import { formatChord, normalizeChord } from '@/commands/chords';
+import { api } from '@/bridge/api';
 import { Highlight } from '@/components/layout/sessionVisuals';
-import { useSessions, useSnippets } from '@/store/data';
+import { useSessions, useSettings, useSnippets } from '@/store/data';
 import { useUi } from '@/store/ui';
 import { useWorkspace } from '@/store/workspace';
 import { sessionLabel } from '@shared/defaults';
@@ -54,13 +57,17 @@ import {
 import {
   buildSnippetTree,
   flattenSnippetTree,
+  isSecretName,
   isTagged,
   runBlocker,
   snippetFolderKey,
   taggedFor,
+  variableRows,
   type SnippetRow
 } from './snippetModel';
-import { initSnippetsViewState, useSnippetFolders } from './viewState';
+import { snippetLanguage, taggedSessions } from './syntax';
+import { SyntaxText } from './SyntaxText';
+import { initSnippetsViewState, useOpenedSnippets, useSnippetFolders } from './viewState';
 import './snippets.css';
 
 const SNIPPET_MIME = 'application/x-sshtermaq-snippet';
@@ -92,7 +99,14 @@ function moveToItems(onPick: (folder: string) => void, exclude?: (f: string) => 
   ];
 }
 
+/** Shows or hides a snippet's text under its row; what opens is scrolled into view. */
+function showText(id: string, show: boolean): void {
+  useOpenedSnippets.getState().setOpened(id, show);
+  if (show) requestAnimationFrame(() => document.getElementById(`snippet-text-${id}`)?.scrollIntoView({ block: 'nearest' }));
+}
+
 function snippetMenu(s: Snippet, blocker: string | null): MenuItem[] {
+  const opened = useOpenedSnippets.getState().opened.has(s.id);
   return [
     { label: s.enter ? 'Run' : 'Insert', icon: <Play size={14} />, shortcut: 'Enter', disabled: !!blocker, onClick: () => void runSnippet(s) },
     ...(s.enter
@@ -100,6 +114,12 @@ function snippetMenu(s: Snippet, blocker: string | null): MenuItem[] {
       : []),
     { label: 'Run in all panes of the tab', icon: <Columns2 size={14} />, shortcut: `${ALL_PANES_KEY}+Enter`, disabled: !!blocker, onClick: () => void runSnippet(s, { allPanes: true }) },
     { type: 'separator' },
+    {
+      label: opened ? 'Hide text' : 'Show text',
+      icon: opened ? <EyeOff size={14} /> : <Eye size={14} />,
+      shortcut: opened ? '←' : '→',
+      onClick: () => showText(s.id, !opened)
+    },
     { label: 'Edit…', icon: <Pencil size={14} />, shortcut: 'F2', onClick: () => editSnippet(s.id) },
     { label: 'Duplicate', icon: <Copy size={14} />, onClick: () => void duplicateSnippet(s) },
     { label: 'Move to folder', icon: <FolderInput size={14} />, submenu: moveToItems((f) => void moveSnippets([s], f), (f) => f === s.folder) },
@@ -173,12 +193,17 @@ function useActiveTarget(): ActiveTarget {
 export function SnippetsHeaderActions() {
   const folders = useSnippets((s) => s.folders);
   const setAll = useSnippetFolders((s) => s.setAll);
+  const anyOpened = useOpenedSnippets((s) => s.opened.size > 0);
+  const collapseAll = () => {
+    setAll(folders);
+    useOpenedSnippets.getState().closeAll();
+  };
   return (
     <>
       <IconButton size="sm" label="New folder" onClick={() => void createSnippetFolder()}>
         <FolderPlus size={15} />
       </IconButton>
-      <IconButton size="sm" label="Collapse all folders" onClick={() => setAll(folders)} disabled={!folders.length}>
+      <IconButton size="sm" label="Collapse all" onClick={collapseAll} disabled={!folders.length && !anyOpened}>
         <ChevronsDownUp size={15} />
       </IconButton>
       <IconButton size="sm" label="New snippet" onClick={() => newSnippet()}>
@@ -203,6 +228,7 @@ export function SnippetsView() {
   const setOnlySession = useUi((s) => s.setSnippetsOnlySession);
   const collapsed = useSnippetFolders((s) => s.collapsed);
   const setCollapsed = useSnippetFolders((s) => s.setCollapsed);
+  const opened = useOpenedSnippets((s) => s.opened);
   const target = useActiveTarget();
   const [selected, setSelected] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -255,7 +281,8 @@ export function SnippetsView() {
 
   /* ---- keyboard ---- */
   const onTreeKeyDown = (e: ReactKeyboardEvent) => {
-    if (!rows.length) return;
+    // Keys in an opened text (scrolling, copying) are its own.
+    if (!rows.length || e.target !== e.currentTarget) return;
     const i = selected ? rows.findIndex((r) => r.key === selected) : -1;
     const row = i >= 0 ? rows[i] : undefined;
     const select = (idx: number) => setSelected(rows[Math.max(0, Math.min(rows.length - 1, idx))].key);
@@ -282,11 +309,12 @@ export function SnippetsView() {
         if (row?.kind === 'folder') {
           if (!row.expanded) setCollapsed(row.folder.path, false);
           else select(i + 1);
-        }
+        } else if (row) showText(row.snippet.id, true);
         break;
       case 'ArrowLeft': {
         e.preventDefault();
         if (row?.kind === 'folder' && row.expanded && !tokens.length && !include) setCollapsed(row.folder.path, true);
+        else if (row?.kind === 'snippet' && opened.has(row.snippet.id)) showText(row.snippet.id, false);
         else if (row) {
           const parent = row.kind === 'folder' ? parentOf(row.folder.path) : row.snippet.folder;
           if (parent) setSelected(snippetFolderKey(parent));
@@ -398,20 +426,32 @@ export function SnippetsView() {
         onDrop={(e) => onDrop(e, '')}
       >
         {rows.map((row) => (
-          <SnippetTreeRow
-            key={row.key}
-            row={row}
-            tokens={tokens}
-            selected={selected === row.key}
-            dropTarget={dropTarget}
-            target={target}
-            onSelect={() => setSelected(row.key)}
-            onToggle={(path, expanded) => !tokens.length && !include && setCollapsed(path, expanded)}
-            onRun={run}
-            onDragOver={onDragOver}
-            onDrop={onDrop}
-            onDragEnd={() => setDropTarget(null)}
-          />
+          <Fragment key={row.key}>
+            <SnippetTreeRow
+              row={row}
+              tokens={tokens}
+              selected={selected === row.key}
+              opened={row.kind === 'snippet' && opened.has(row.snippet.id)}
+              dropTarget={dropTarget}
+              target={target}
+              onSelect={() => setSelected(row.key)}
+              onToggle={(path, expanded) => !tokens.length && !include && setCollapsed(path, expanded)}
+              onRun={run}
+              onDragOver={onDragOver}
+              onDrop={onDrop}
+              onDragEnd={() => setDropTarget(null)}
+            />
+            {row.kind === 'snippet' && opened.has(row.snippet.id) && (
+              <SnippetText
+                snippet={row.snippet}
+                depth={row.depth}
+                onSelect={() => setSelected(row.key)}
+                onMenu={(x, y, copy) => showContextMenu(x, y, [copy, { type: 'separator' }, ...snippetMenu(row.snippet, target.blocker)])}
+                onDragOver={(e) => onDragOver(e, row.snippet.folder)}
+                onDrop={(e) => onDrop(e, row.snippet.folder)}
+              />
+            )}
+          </Fragment>
         ))}
 
         {empty && (
@@ -459,6 +499,8 @@ interface RowProps {
   row: SnippetRow;
   tokens: string[];
   selected: boolean;
+  /** A snippet: its text is shown under the row. */
+  opened: boolean;
   dropTarget: string | null;
   target: ActiveTarget;
   onSelect: () => void;
@@ -473,7 +515,7 @@ interface RowProps {
 const firstLine = (text: string) => text.split(/\r?\n/).find((l) => l.trim())?.trim() ?? '';
 
 function SnippetTreeRow(p: RowProps) {
-  const { row, tokens, selected, target } = p;
+  const { row, tokens, selected, opened, target } = p;
 
   if (row.kind === 'folder') {
     const f = row.folder;
@@ -537,10 +579,11 @@ function SnippetTreeRow(p: RowProps) {
       id={`snippet-row-${row.key}`}
       data-key={row.key}
       role="treeitem"
+      aria-expanded={opened}
       aria-selected={selected}
       aria-level={row.depth + 1}
       className={cx('tree-row tree-row--snippet', selected && 'tree-row--selected', target.blocker && 'tree-row--blocked')}
-      style={{ paddingLeft: 8 + row.depth * 14 + 18 }}
+      style={{ paddingLeft: 8 + row.depth * 14 }}
       draggable
       onMouseDown={p.onSelect}
       onClick={(e) => p.onRun(s, e)}
@@ -559,6 +602,18 @@ function SnippetTreeRow(p: RowProps) {
       onDragEnd={p.onDragEnd}
       title={title}
     >
+      {/* For the mouse; the row itself is what the keyboard and screen readers open (→, aria-expanded). */}
+      <span
+        className="snippets__arrow"
+        aria-hidden="true"
+        title={opened ? 'Hide text' : 'Show text'}
+        onClick={(e) => {
+          e.stopPropagation();
+          showText(s.id, !opened);
+        }}
+      >
+        <ChevronRight size={14} className={cx('tree-row__chevron', opened && 'tree-row__chevron--open')} />
+      </span>
       <span className="tree-row__proto">{s.enter ? <SquareChevronRight size={14} /> : <TextCursorInput size={14} />}</span>
       <span className="tree-row__name">
         <Highlight text={s.name} tokens={tokens} />
@@ -581,6 +636,69 @@ function SnippetTreeRow(p: RowProps) {
           aria-label={forThis ? 'Tagged for this session' : 'Tagged for other sessions'}
         />
       )}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Opened text                                                                 */
+/* -------------------------------------------------------------------------- */
+
+interface TextProps {
+  snippet: Snippet;
+  depth: number;
+  onSelect: () => void;
+  /** Right-click: `copy` copies what is selected in the text, else all of it. */
+  onMenu: (x: number, y: number, copy: MenuItem) => void;
+  onDragOver: (e: DragEvent) => void;
+  onDrop: (e: DragEvent) => void;
+}
+
+/** A snippet's whole text, its variables and its note, under its row. To read and copy: nothing here runs it. */
+function SnippetText({ snippet: s, depth, onSelect, onMenu, onDragOver, onDrop }: TextProps) {
+  const sessions = useSessions((x) => x.sessions);
+  const colors = useSettings((x) => x.settings.appearance.highlightSnippets);
+  const language = useMemo(() => (colors ? snippetLanguage(s, taggedSessions(s, sessions)) : null), [colors, s, sessions]);
+  const box = useRef<HTMLDivElement>(null);
+  const variables = variableRows(s.text, s.variables).filter((v) => v.used && (v.value || v.ask));
+  return (
+    <div
+      ref={box}
+      id={`snippet-text-${s.id}`}
+      role="group"
+      aria-label={`Text of ${s.name}`}
+      className="snippets__text"
+      style={{ marginLeft: 8 + depth * 14 + 18 }}
+      onMouseDown={onSelect}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onSelect();
+        const sel = window.getSelection();
+        const part = sel && box.current?.contains(sel.anchorNode) && box.current.contains(sel.focusNode) ? sel.toString() : '';
+        onMenu(e.clientX, e.clientY, {
+          label: part ? 'Copy' : 'Copy text',
+          icon: <Copy size={14} />,
+          onClick: () => api.app.writeClipboard(part || s.text)
+        });
+      }}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+    >
+      <pre className="snippets__code" tabIndex={0}>
+        <SyntaxText text={s.text} language={language} />
+      </pre>
+      {variables.length > 0 && (
+        <div className="snippets__note snippets__vars">
+          {variables.map((v) => (
+            <div key={v.name}>
+              <span>{v.name}</span> = {isSecretName(v.name) && v.value ? '••••' : v.value}
+              {v.ask && <em>{v.value ? ' (asks)' : 'asks'}</em>}
+            </div>
+          ))}
+        </div>
+      )}
+      {s.note && <div className="snippets__note">{s.note}</div>}
     </div>
   );
 }

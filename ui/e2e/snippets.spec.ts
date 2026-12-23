@@ -406,6 +406,192 @@ test.describe('snippets', () => {
     await expect(editor.locator('.syn')).toHaveCount(0);
   });
 
+  test('the arrow shows the whole text under the row, in colour, and never runs it; closed again after a restart', async ({ app }) => {
+    await connectWeb01(app);
+    await showSnippets(app);
+    const row = snippetItem(app, 'Restart nginx');
+    const text = app.getByRole('group', { name: 'Text of Restart nginx' });
+    const ask = app.getByRole('dialog', { name: 'Run "Restart nginx"?' });
+    await expect(row).toHaveAttribute('aria-expanded', 'false');
+    await expect(text).toHaveCount(0);
+
+    await row.getByTitle('Show text').click();
+    await expect(row).toHaveAttribute('aria-expanded', 'true');
+    await expect(text.locator('pre')).toHaveText('sudo systemctl restart nginx\nsystemctl status nginx --no-pager');
+    await expect(text.locator('.syn--command')).toHaveText(['sudo', 'systemctl', 'systemctl']);
+    await expect(text).toContainText('Asks first: it drops open connections.');   // the note
+
+    // Reading, selecting, and keys in the text: nothing runs.
+    await text.locator('pre').dblclick({ position: { x: 20, y: 14 } });
+    expect(await app.evaluate(() => window.getSelection()?.toString().trim())).toBe('sudo');
+    await app.keyboard.press('Enter');
+    await expect(ask).toBeHidden();
+    await row.getByTitle('Hide text').click();
+    await expect(text).toHaveCount(0);
+    await expect(ask).toBeHidden();
+
+    // Keyboard: Right opens, Left closes, the next Left goes to the folder. The menu does the same.
+    const logs = snippetItem(app, 'Container logs');
+    const logsText = app.getByRole('group', { name: 'Text of Container logs' });
+    await snippetsTree(app).focus();
+    await logs.click({ button: 'right' });
+    await app.getByRole('menuitem', { name: 'Show text' }).click();
+    await expect(logsText).toBeVisible();
+    await snippetsTree(app).focus();
+    await app.keyboard.press('ArrowLeft');
+    await expect(logsText).toHaveCount(0);
+    await expect(logs).toHaveAttribute('aria-selected', 'true');
+    await app.keyboard.press('ArrowRight');
+    await expect(logsText).toBeVisible();
+    await app.keyboard.press('ArrowLeft');
+    await app.keyboard.press('ArrowLeft');
+    await expect(snippetsTree(app).getByRole('treeitem', { name: /^Docker/ })).toHaveAttribute('aria-selected', 'true');
+
+    // The row still runs it; "Collapse all" closes it; colours follow the setting; a restart starts with all closed.
+    await row.getByTitle('Show text').click();
+    await row.click();
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(text).toBeVisible();
+    await updateSettings(app, { appearance: { highlightSnippets: false } });
+    await expect(text.locator('.syn')).toHaveCount(0);
+    await app.getByRole('button', { name: 'Collapse all', exact: true }).click();
+    await expect(text).toHaveCount(0);
+    await row.getByTitle('Show text').click();
+    await expect(text).toBeVisible();
+    await app.reload();
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await expect(text).toHaveCount(0);
+  });
+
+  test('a long text scrolls inside; its menu copies it, or what is selected', async ({ app }) => {
+    const long = Array.from({ length: 40 }, (_, i) => `echo line ${i + 1}`).join('\n');
+    await app.evaluate(async (t) => {
+      const module = '/src/bridge/api.ts';
+      const { api } = (await import(module)) as typeof import('../src/bridge/api');
+      const s = (await api.snippets.list()).snippets.find((x) => x.name === 'Disk usage')!;
+      await api.snippets.save({ ...s, text: t });
+    }, long);
+    await showSnippets(app);
+    await snippetItem(app, 'Disk usage').getByTitle('Show text').click();   // no terminal: reading works all the same
+    const text = app.getByRole('group', { name: 'Text of Disk usage' });
+    const code = text.locator('pre');
+    const size = await code.evaluate((e) => ({ shown: e.clientHeight, all: e.scrollHeight }));
+    expect(size.shown).toBeLessThan(size.all / 2);
+    await expect(snippetItem(app, 'Load and uptime')).toBeInViewport();
+
+    // What is copied is noted instead: the browser may not read the clipboard, and the real one stays as it is.
+    await app.evaluate(() => {
+      navigator.clipboard.writeText = async (t: string) => void ((window as unknown as { __copied: string }).__copied = t);
+    });
+    const copied = () => app.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? '');
+    await code.click({ button: 'right' });
+    await app.getByRole('menuitem', { name: 'Copy text' }).click();
+    await expect.poll(async () => copied()).toBe(long);
+    await code.dblclick({ position: { x: 14, y: 14 } });
+    await code.click({ button: 'right', position: { x: 14, y: 14 } });
+    await app.getByRole('menuitem', { name: 'Copy', exact: true }).click();
+    await expect.poll(async () => (await copied()).trim()).toBe('echo');
+  });
+
+  test('variables: a value from the command becomes a field, is renamed, changed there, and filled in when it runs', async ({ app }) => {
+    await connectWeb01(app);
+    await showSnippets(app);
+    await app.getByRole('button', { name: 'New snippet', exact: true }).click();
+    let editor = app.getByRole('dialog', { name: 'New snippet' });
+    let vars = editor.getByRole('group', { name: 'Variables' });
+    await editor.getByLabel('Name', { exact: true }).fill('Game');
+    const command = editor.getByLabel('Command');
+    await command.fill('run big /srv/{{host}}');
+
+    // Select "big", Add variable: it is the value; the name is ready to be typed over, and Enter goes on to the value.
+    await command.evaluate((e: HTMLTextAreaElement) => e.setSelectionRange(4, 7));
+    await vars.getByRole('button', { name: 'Add variable' }).click();
+    await expect(command).toHaveValue('run {{name}} /srv/{{host}}');
+    await expect(vars.getByLabel('Variable name')).toBeFocused();
+    await app.keyboard.type('GAME');
+    await app.keyboard.press('Enter');
+    await expect(vars.getByLabel('Value of GAME')).toBeFocused();
+    await expect(vars.getByLabel('Value of GAME')).toHaveValue('big');
+    await expect(command).toHaveValue('run {{GAME}} /srv/{{host}}');
+
+    // A name typed in the command gets its row by itself; host is the session's.
+    await command.fill('run {{GAME}} /srv/{{host}}/{{GAME}} {{item}} {{speed}}');
+    await expect(vars.getByLabel('Variable name')).toHaveCount(3);
+    await expect(vars.getByText('No value: {{item}} is typed as written')).toBeVisible();
+    await vars.getByLabel('Value of speed').fill('4');
+
+    // Names that can't be: said while typing; left like that, the old one stays. Tab to the value keeps the focus there.
+    const name = vars.getByLabel('Variable name').nth(2);
+    await name.fill('host');
+    await expect(vars.getByText('{{host}} is filled in from the session')).toBeVisible();
+    await name.fill('GAME');
+    await expect(vars.getByText('There is already a variable with this name')).toBeVisible();
+    await command.focus();
+    await expect(name).toHaveValue('speed');
+    await name.fill('pace');
+    await app.keyboard.press('Tab');
+    await expect(vars.getByLabel('Value of pace')).toBeFocused();
+    await expect(command).toHaveValue('run {{GAME}} /srv/{{host}}/{{GAME}} {{item}} {{pace}}');
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await expect(editor).toBeHidden();
+    expect((await storedSnippet(app, 'Game'))?.variables).toEqual([{ name: 'GAME', value: 'big', ask: false }, { name: 'pace', value: '4', ask: false }]);
+
+    await snippetItem(app, 'Game').click();
+    await expect(terminalText(app)).toContainText('run big /srv/web-01.example.com/big {{item}} 4: command not found');
+
+    // Only the value changes; one the command no longer has can be removed.
+    editor = await editSnippet(app, 'Game');
+    vars = editor.getByRole('group', { name: 'Variables' });
+    await vars.getByLabel('Value of GAME').fill('small');
+    await editor.getByLabel('Command').fill('run {{GAME}}');
+    await expect(vars.getByText('Not used in the command')).toBeVisible();
+    await vars.getByRole('button', { name: 'Remove pace' }).click();
+    await expect(vars.getByLabel('Variable name')).toHaveCount(1);
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await expect(editor).toBeHidden();
+    await snippetItem(app, 'Game').click();
+    await expect(terminalText(app)).toContainText('run small: command not found');
+    await snippetItem(app, 'Game').getByTitle('Show text').click();
+    await expect(app.getByRole('group', { name: 'Text of Game' })).toContainText('GAME = small');
+  });
+
+  test('a variable that asks offers its value each time; a password in one is warned about', async ({ app }) => {
+    await connectWeb01(app);
+    await showSnippets(app);
+    let editor = await editSnippet(app, 'Disk usage');
+    let vars = editor.getByRole('group', { name: 'Variables' });
+    const warning = editor.getByText('This looks like a password');
+    await editor.getByLabel('Command').fill('start {{GAME}} {{Password}}');
+    await vars.getByLabel('Value of GAME').fill('big');
+    await vars.getByLabel('Ask each time').first().check();
+    await vars.getByLabel('Value of Password').fill('hunter2');
+    await expect(warning).toBeVisible();
+    await vars.getByLabel('Value of Password').fill('');
+    await vars.getByLabel('Ask each time').nth(1).check();
+    await expect(warning).toHaveCount(0);
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await expect(editor).toBeHidden();
+
+    const ask = app.getByRole('dialog', { name: 'Disk usage' });
+    await snippetItem(app, 'Disk usage').click();
+    await expect(ask.getByLabel('GAME')).toHaveValue('big');
+    await expect(ask.getByLabel('Password')).toHaveAttribute('type', 'password');
+    await ask.getByLabel('GAME').fill('other');
+    await ask.getByLabel('Password').fill('pw');
+    await ask.getByRole('button', { name: 'Run', exact: true }).click();
+    await expect(terminalText(app)).toContainText('start other pw: command not found');
+    await snippetItem(app, 'Disk usage').click();
+    await expect(ask.getByLabel('GAME')).toHaveValue('big');   // its own value, not the last one
+    await expect(ask.getByLabel('Password')).toHaveValue('');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+
+    // "Add variable" without a cursor in the command: at its end.
+    editor = await editSnippet(app, 'Load and uptime');
+    vars = editor.getByRole('group', { name: 'Variables' });
+    await vars.getByRole('button', { name: 'Add variable' }).click();
+    await expect(editor.getByLabel('Command')).toHaveValue('uptime{{name}}');
+  });
+
   test('folders: create, move a snippet in, delete the folder and keep its snippets', async ({ app }) => {
     await showSnippets(app);
     await app.getByRole('button', { name: 'New folder', exact: true }).click();

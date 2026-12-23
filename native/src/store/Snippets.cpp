@@ -45,6 +45,21 @@ Json idList(const Json& value) {
     return out;
 }
 
+/** [{name, value, ask}] of a JSON array: nameless ones dropped, the first of a name kept. */
+Json variableList(const Json& value) {
+    Json out = Json::array();
+    if (!value.is_array()) return out;
+    std::set<std::string> seen;
+    for (const auto& v : value) {
+        if (!v.is_object()) continue;
+        std::string name = trim(str(v, "name"));
+        if (name.empty() || !seen.insert(name).second) continue;
+        auto ask = v.find("ask");
+        out.push_back(Json{{"name", std::move(name)}, {"value", str(v, "value")}, {"ask", ask != v.end() && ask->is_boolean() && ask->get<bool>()}});
+    }
+    return out;
+}
+
 /** First non-empty line of the text, cut to 40 characters (a name for a nameless snippet). */
 std::string nameFromText(const std::string& text) {
     for (const auto& line : split(text, '\n')) {
@@ -95,6 +110,7 @@ Json Snippets::normalize(const Json& in, bool generateId) {
         const double ms = (it != doc.end() && it->is_number()) ? it->get<double>() : kDefaultPauseMs;
         doc["pauseMs"] = static_cast<int>(std::clamp(ms, double{kMinPauseMs}, double{kMaxPauseMs}));
     }
+    doc["variables"] = variableList(doc.contains("variables") ? doc["variables"] : Json());
     doc["sessionIds"] = idList(doc.contains("sessionIds") ? doc["sessionIds"] : Json());
     doc["sessionFolders"] = folderList(doc.contains("sessionFolders") ? doc["sessionFolders"] : Json());
     int64Or("createdAt");
@@ -364,7 +380,8 @@ Snippets::ImportResult Snippets::importDocument(const Json& doc, const std::set<
             Json s = normalize(item, /*generateId=*/false);
             const std::string folder = folderOf(s), name = str(s, "name"), text = str(s, "text");
             const bool identical = std::any_of(snippets_.begin(), snippets_.end(), [&](const Json& e) {
-                return iequals(folderOf(e), folder) && iequals(str(e, "name"), name) && str(e, "text") == text;
+                return iequals(folderOf(e), folder) && iequals(str(e, "name"), name) && str(e, "text") == text &&
+                       e["variables"] == s["variables"];
             });
             if (identical) {
                 ++r.skipped;
