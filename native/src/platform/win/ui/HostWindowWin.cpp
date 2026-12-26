@@ -15,6 +15,7 @@
 #include <shlwapi.h>
 #include <windowsx.h>
 #include <wrl.h>
+#include <wtsapi32.h>
 
 #include <algorithm>
 #include <cmath>
@@ -146,6 +147,8 @@ bool HostWindowWin::create() {
         return false;
     }
     if (!options_.instanceKey.empty()) markInstanceWindow(hwnd_, options_.instanceKey);
+    if (!WTSRegisterSessionNotification(hwnd_, NOTIFY_FOR_THIS_SESSION))  // WM_WTSSESSION_CHANGE
+        applog::warn("Cannot hear when the computer is locked: " + sys::lastErrorMessage());
     windowMenu_ = GetSystemMenu(hwnd_, FALSE);  // now: without WS_SYSMENU there is none to get
     // Make DWM extend the frame (shadow + Win11 rounded corners, or the backdrop chosen before the window existed) and
     // recompute the client area.
@@ -263,6 +266,16 @@ LRESULT HostWindowWin::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             }
             break;
 
+        // The computer is locked, handed over (another account, a remote desktop that disconnects) or goes to sleep.
+        case WM_WTSSESSION_CHANGE:
+            if ((wp == WTS_SESSION_LOCK || wp == WTS_CONSOLE_DISCONNECT || wp == WTS_REMOTE_DISCONNECT) && onSystemLocked)
+                onSystemLocked();
+            return 0;
+
+        case WM_POWERBROADCAST:
+            if (wp == PBT_APMSUSPEND && onSystemLocked) onSystemLocked();
+            break;
+
         case WM_COPYDATA: {
             auto* cds = reinterpret_cast<COPYDATASTRUCT*>(lp);
             if (cds && cds->dwData == kCopyDataCommandLineOld) {
@@ -298,6 +311,7 @@ LRESULT HostWindowWin::handleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
 
         case WM_DESTROY:
+            WTSUnRegisterSessionNotification(hwnd_);
             if (!options_.instanceKey.empty()) unmarkInstanceWindow(hwnd_, options_.instanceKey);
             savePlacement(true);
             if (web_->controller) {

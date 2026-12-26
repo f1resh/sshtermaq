@@ -111,6 +111,8 @@ export function seedVault(): NonNullable<MockDb['vault']> {
 
 /** Credentials are locked after each start (page load) when a master password is set, as in the app. */
 export const mockVaultState = { unlocked: false };
+/** Told when a setting changed (the mock's part of the host that follows settings: keys.ts). */
+export const mockHost: { settingsChanged?: () => void } = {};
 export const mockVaultLocked = (): boolean => !!mockDb.vaultMaster && !mockVaultState.unlocked;
 export const LOCKED_MESSAGE = 'Credentials are locked: unlock them with the master password first';
 
@@ -251,6 +253,7 @@ export function registerCoreMocks(ctx: MockContext): void {
   ctx.handle('settings:get', () => mockDb.settings);
   ctx.handle('settings:update', (patch: unknown) => {
     mockDb.settings = deepMerge(mockDb.settings, patch);
+    mockHost.settingsChanged?.();
     persistMock();
     ctx.emit('settings:onChanged', structuredClone(mockDb.settings));
     return mockDb.settings;

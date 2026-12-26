@@ -2,6 +2,7 @@
 
 #include "app/BuildInfo.h"
 #include "app/HostController.h"
+#include "app/VaultAutoLock.h"
 #include "app/UpdateCheck.h"
 #include "bridge/Bridge.h"
 #include "core/Crypto.h"
@@ -157,6 +158,7 @@ void registerCoreHandlers(const CoreHandlerContext& c) {
     ui::HostWindow& win = host.window();
     const AppPaths paths = c.paths;
     OpenRequestQueue& open = c.openRequests;
+    VaultAutoLock& autoLock = c.autoLock;
     const bool updateChecks = c.updateChecks && std::string(sys::installChannel()) != "store";
 
     /* ---- sessions ---- */
@@ -441,9 +443,16 @@ void registerCoreHandlers(const CoreHandlerContext& c) {
     b.on("window:setTitleBarLayout", [&win](const Json& a) { win.setTitleBarLayout(titleBarLayout(jsonArg(a, 0))); });
     b.on("window:setMenuBar", [&win](const Json& a) { win.setMenuBar(menuBar(jsonArg(a, 0))); });
 
+    /* ---- Credentials lock by themselves (the rest of vault:* is in importers/ImportHandlers.cpp) ---- */
+    b.on("vault:activity", [&autoLock](const Json&) { autoLock.activity(); });
+    autoLock.setDelay(VaultAutoLock::delayFrom(store.settings()));
+
     /* ---- store change events ---- */
     store.onSessionsChanged = [&b] { b.emit("sessions:onChanged", Json::array()); };
-    store.onSettingsChanged = [&b](const Json& s) { b.emit("settings:onChanged", Json::array({s})); };
+    store.onSettingsChanged = [&b, &autoLock](const Json& s) {
+        autoLock.setDelay(VaultAutoLock::delayFrom(s));
+        b.emit("settings:onChanged", Json::array({s}));
+    };
     store.knownHosts().onChanged = [&b] { b.emit("knownHosts:onChanged", Json::array()); };
     store.vault().onChanged = [&b] { b.emit("vault:onChanged", Json::array()); };
     store.snippets().onChanged = [&b] { b.emit("snippets:onChanged", Json::array()); };

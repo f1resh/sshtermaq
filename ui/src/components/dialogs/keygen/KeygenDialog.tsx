@@ -22,6 +22,7 @@ import {
 } from '../common/controls';
 import { errorMessage, useStableCallback } from '../common/hooks';
 import { AddKeyDialog } from '../credentials/AddKeyDialog';
+import { SavedKeyOffer } from './SavedKeyOffer';
 import { defaultKeyComment, defaultKeyFileName, isPassphraseError, keyBitsFor, KEY_BITS, type KeygenMode } from './keygenModel';
 
 const TYPE_OPTIONS: readonly SegmentOption<KeyType>[] = [
@@ -63,13 +64,15 @@ const FORMAT_LABELS: Record<KeyInfo['format'], string> = {
   unknown: 'Unknown'
 };
 
-/** secret: a private key, saved readable by its owner only. */
-async function saveText(content: string, title: string, defaultPath: string, filters: { name: string; extensions: string[] }[], secret = false): Promise<void> {
+/** secret: a private key, saved readable by its owner only. Resolves with the path; null when cancelled or failed. */
+async function saveText(content: string, title: string, defaultPath: string, filters: { name: string; extensions: string[] }[], secret = false): Promise<string | null> {
   try {
     const written = await api.dialog.saveTextFile(content, { title, defaultPath, filters }, secret);
     if (written) toast.success('Saved', written);
+    return written;
   } catch (e) {
     toast.error('Could not save the file', errorMessage(e));
+    return null;
   }
 }
 
@@ -113,6 +116,7 @@ function GeneratePane() {
   const [result, setResult] = useState<(KeygenResult & { type: KeyType; bits?: number; comment: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toVault, setToVault] = useState(false);
+  const [savedAs, setSavedAs] = useState<string | null>(null);  // the private key's file, once saved
   const passId = useId();
 
   const mismatch = pass2.length > 0 && pass !== pass2;
@@ -129,6 +133,7 @@ function GeneratePane() {
     setBusy(true);
     setError(null);
     setResult(null);
+    setSavedAs(null);
     try {
       const r = await api.keys.generate({ type, bits: effBits, comment: comment.trim(), passphrase: pass });
       setResult({ ...r, type, bits: effBits, comment: comment.trim() });
@@ -137,6 +142,11 @@ function GeneratePane() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const savePrivate = async (...file: Parameters<typeof saveText>) => {
+    const written = await saveText(...file);
+    if (written) setSavedAs(written);
   };
 
   const base = result ? defaultKeyFileName(result.type) : '';
@@ -196,10 +206,10 @@ function GeneratePane() {
             badges={result.bits ? <Badge>{result.type === 'ecdsa' ? `P-${result.bits}` : `${result.bits} bits`}</Badge> : undefined}
           />
           <div className="keygen-save">
-            <Button icon={<Save size={14} />} onClick={() => void saveText(result.privateKeyOpenSsh, 'Save OpenSSH private key', base, PRIVATE_FILTERS.openssh, true)}>
+            <Button icon={<Save size={14} />} onClick={() => void savePrivate(result.privateKeyOpenSsh, 'Save OpenSSH private key', base, PRIVATE_FILTERS.openssh, true)}>
               Save private key (OpenSSH)
             </Button>
-            <Button icon={<Save size={14} />} onClick={() => void saveText(result.privateKeyPpk, 'Save PuTTY private key', `${base}.ppk`, PRIVATE_FILTERS.ppk, true)}>
+            <Button icon={<Save size={14} />} onClick={() => void savePrivate(result.privateKeyPpk, 'Save PuTTY private key', `${base}.ppk`, PRIVATE_FILTERS.ppk, true)}>
               Save PuTTY .ppk
             </Button>
             <Button icon={<FileKey2 size={14} />} onClick={() => void saveText(result.publicKeyOpenSsh + '\n', 'Save public key', `${base}.pub`, PRIVATE_FILTERS.pub)}>
@@ -209,6 +219,7 @@ function GeneratePane() {
               Save to Credentials…
             </Button>
           </div>
+          {savedAs && <SavedKeyOffer key={savedAs} path={savedAs} />}
           {toVault && (
             <AddKeyDialog
               mode="paste"
@@ -235,12 +246,14 @@ function LoadPane() {
   const [busy, setBusy] = useState<false | 'load' | 'openssh' | 'ppk'>(false);
   const [info, setInfo] = useState<KeyInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [savedAs, setSavedAs] = useState<string | null>(null);  // the converted key's file
 
   const load = async (p = path) => {
     if (!p.trim()) return;
     setBusy('load');
     setError(null);
     setInfo(null);
+    setSavedAs(null);
     try {
       const i = await api.keys.inspect(p.trim(), passphrase || undefined);
       setInfo(i);
@@ -261,13 +274,14 @@ function LoadPane() {
     try {
       const content = await api.keys.convert(info.path, passphrase, to);
       const stem = (info.path.split(/[\\/]/).pop() ?? 'key').replace(/\.(ppk|pem|key)$/i, '');
-      await saveText(
+      const written = await saveText(
         content,
         to === 'ppk' ? 'Save PuTTY private key' : 'Save OpenSSH private key',
         to === 'ppk' ? `${stem}.ppk` : stem,
         to === 'ppk' ? PRIVATE_FILTERS.ppk : PRIVATE_FILTERS.openssh,
         true
       );
+      if (written) setSavedAs(written);
     } catch (e) {
       const msg = errorMessage(e);
       if (isPassphraseError(msg)) setNeedPass(true);
@@ -287,6 +301,7 @@ function LoadPane() {
             setPath(v);
             setInfo(null);
             setError(null);
+            setSavedAs(null);
           }}
           onBrowse={async () => {
             const p = await api.dialog.openFile({ title: 'Load private key', filters: LOAD_FILTERS });
@@ -345,6 +360,7 @@ function LoadPane() {
               Save public key
             </Button>
           </div>
+          {savedAs && <SavedKeyOffer key={savedAs} path={savedAs} />}
           {info.encrypted && !passphrase && <div className="muted keygen-hint">Enter the passphrase above to convert this key.</div>}
         </Section>
       )}

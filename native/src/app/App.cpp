@@ -6,6 +6,7 @@
 #include "app/HostController.h"
 #include "app/PageHandover.h"
 #include "app/Paths.h"
+#include "app/VaultAutoLock.h"
 #include "bridge/Bridge.h"
 #include "core/Crypto.h"
 #include "core/Log.h"
@@ -123,12 +124,14 @@ int runApp(const std::vector<std::string>& args) {
         SftpService sftp(sessions, bridge);
         LocalFsService localFs(bridge, [&window] { return window.nativeHandle(); });
         OpenRequestQueue openRequests(bridge);
+        VaultAutoLock autoLock(store.vault());
+        controller.onSystemLocked = [&autoLock] { autoLock.systemLocked(); };
 
         registerConnHandlers(bridge, sessions);
         registerImportHandlers(bridge, store);
         sftp.registerHandlers();
         localFs.registerHandlers();
-        registerCoreHandlers({bridge, store, controller, paths, openRequests, !host.noUpdateCheck});
+        registerCoreHandlers({bridge, store, controller, paths, openRequests, autoLock, !host.noUpdateCheck});
 
         controller.activeSessionCount = [&sessions] { return sessions.activeCount(); };
 

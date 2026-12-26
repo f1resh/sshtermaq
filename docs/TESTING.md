@@ -240,6 +240,9 @@ Command line (PuTTY-compatible options, `ssh://` / `sftp://` URLs, `-load`, `--v
 | cli: a link is marked, and does not take forwarding or tunnels from Default Settings | `[app][cli]` |  | `cli_tests.cpp` |
 | cli: -l, -pw, -i, flags | `[app][cli]` |  | `cli_tests.cpp` |
 | cli: -load merges saved session, explicit options win regardless of order | `[app][cli]` |  | `cli_tests.cpp` |
+| cli: -i credentials:<name> takes a key of Credentials | `[app][cli][vault]` | by name, whatever the case; an unknown or empty name: no key, and the reason goes to the page; the last -i counts | `cli_tests.cpp` |
+| cli: -i wins over the key and the login of a -load session | `[app][cli][vault]` | the login goes as a whole, its user name stays unless -l names another | `cli_tests.cpp` |
+| cli: another user than the login of a -load session | `[app][cli][vault]` | -l and user@host: that user with the login's key and agent, without its stored password; the login's own user keeps the login | `cli_tests.cpp` |
 | cli: port forwarding specs | `[app][cli]` |  | `cli_tests.cpp` |
 | cli: serial line and -sercfg | `[app][cli]` |  | `cli_tests.cpp` |
 | cli: -local opens a local terminal (default shell, a shell name or a command line) | `[app][cli]` |  | `cli_tests.cpp` |
@@ -260,7 +263,13 @@ Command line (PuTTY-compatible options, `ssh://` / `sftp://` URLs, `-load`, `--v
 | host: resizing does not hold up the shared worker pool (500 size changes, then a pool job starts within 100 ms; the newest one saved once quiet; a final one at once) | `[app][host]` |  | `host_tests.cpp` |
 | host: the bundled UI is served under its origin | `[app][host]` |  | `host_tests.cpp` |
 | host: menu bar commands and the title bar insets reach the page | `[app][host]` |  | `host_tests.cpp` |
+| host: the computer being locked or going to sleep is passed on | `[app][host]` |  | `host_tests.cpp` |
 | host: the controller releases the window's hooks | `[app][host]` |  | `host_tests.cpp` |
+| autolock: the time comes from the settings; anything odd is never | `[app][vault][autolock]` |  | `vault_autolock_tests.cpp` |
+| autolock: locks after the time without input; input starts it again | `[app][vault][autolock]` |  | `vault_autolock_tests.cpp` |
+| autolock: another setting does not restart the time; "never" stops it | `[app][vault][autolock]` |  | `vault_autolock_tests.cpp` |
+| autolock: locking the computer locks Credentials too, unless the time is never | `[app][vault][autolock]` | the page is told once | `vault_autolock_tests.cpp` |
+| autolock: without a master password nothing happens | `[app][vault][autolock]` |  | `vault_autolock_tests.cpp` |
 | page handover: the first page closes nothing and is not a reload | `[app][reload]` |  | `page_handover_tests.cpp` |
 | page handover: a reload closes the old page's connections and hands over its workspace once | `[app][reload]` | closed once per reload; the newest workspace; asked again: no longer a reload | `page_handover_tests.cpp` |
 | page handover: a reload before the page sent a workspace hands over none | `[app][reload]` |  | `page_handover_tests.cpp` |
@@ -681,7 +690,7 @@ Self-tests of the fake servers, validated with independent clients (`plink`, `ps
 | TestSshServer serves SFTP to psftp | `[support][plink]` | PuTTY `psftp` | `support_tests.cpp` |
 | TestSshServer honours local forwarding from plink | `[support][plink]` | PuTTY `plink` | `support_tests.cpp` |
 
-### UI unit tests (334 tests)
+### UI unit tests (347 tests)
 
 #### `actions.test.ts` (8)
 
@@ -949,7 +958,7 @@ The UI's own errors in the app log (`app:log`): how errors are described, repeat
 | reportError | stops after 50 reports |
 | reportError | reports uncaught errors and unhandled rejections from the window |
 
-#### `transferTimes.test.ts` (8), `fonts.test.ts` (7), `vaultModel.test.ts` (10), `store/vault.test.ts` (4)
+#### `transferTimes.test.ts` (8), `fonts.test.ts` (7), `vaultModel.test.ts` (14), `store/vault.test.ts` (4), `store/activity.test.ts` (3)
 
 What a finished transfer shows ("Done · 3,000 files · 23 MB in 41 s", "Failed after 12 s", the tooltip with the average
 speed and the clock times, the queue's "All done · … in …"; without times as before), and the font picker's lists
@@ -961,7 +970,11 @@ cancelled: the error stands, other errors never ask; what an import says ("Added
 "Already here, left as they are: …", "Renamed, the name was taken: …", "Nothing new: …"). Sources: [ui/src/components/files/transferTimes.test.ts](../ui/src/components/files/transferTimes.test.ts),
 [ui/src/components/dialogs/common/fonts.test.ts](../ui/src/components/dialogs/common/fonts.test.ts),
 [ui/src/components/dialogs/credentials/vaultModel.test.ts](../ui/src/components/dialogs/credentials/vaultModel.test.ts),
-[ui/src/store/vault.test.ts](../ui/src/store/vault.test.ts).
+[ui/src/store/vault.test.ts](../ui/src/store/vault.test.ts). Also: the sessions that sign in with a key file (the same
+file written another way on Windows; not those on Credentials already), the key that is a link to a file, names cut
+short in a hint; and the reports of input for "Lock without input": a key, a click, the wheel and a moving mouse count, a
+mouse that rests while the page moves under it does not, one report every 5 seconds at most, none while the time is
+"Never" ([ui/src/store/activity.test.ts](../ui/src/store/activity.test.ts)).
 
 #### `session/sessionModel.test.ts` (47), `linkQuestion.test.ts` (3), `import/importModel.test.ts` (3)
 
@@ -1046,7 +1059,7 @@ Source: [ui/src/components/snippets/shortcuts.test.ts](../ui/src/components/snip
 
 Source: [ui/src/components/snippets/syntax.test.ts](../ui/src/components/snippets/syntax.test.ts).
 
-### UI browser tests (221 tests, each run as `windows` and `macos`; those marked for one system skip in the other's layout)
+### UI browser tests (228 tests, each run as `windows` and `macos`; those marked for one system skip in the other's layout)
 
 Source: [ui/e2e](../ui/e2e).
 
@@ -1128,12 +1141,15 @@ Source: [ui/e2e](../ui/e2e).
 | `import.spec.ts` | the PuTTY export says what it could not write (an S3 session; a key stored in Credentials) |
 | `links.spec.ts` | a link asks before it connects and shows the proxy command; cancelling opens nothing |
 | `links.spec.ts` | a plain command line connects without asking |
+| `links.spec.ts` | a command line with a key name that is not in Credentials (`-i credentials:home`) says so and still connects |
 | `links.spec.ts` | "Don't ask again" turns the question off, and the setting turns it back on |
 | `keygen.spec.ts` | generates an Ed25519 key: public key, fingerprint, and a warning without a passphrase |
 | `keygen.spec.ts` | RSA offers key sizes, ECDSA curves |
 | `keygen.spec.ts` | the passphrase must be confirmed and match |
 | `keygen.spec.ts` | saves the private key (OpenSSH, .ppk) owner-only and the public key; a cancelled Save saves nothing; copies the public key |
 | `keygen.spec.ts` | loads an existing key: a missing file, the passphrase of an encrypted one, then converts it to .ppk |
+| `keygen.spec.ts` | a private key saved to a file can go to Credentials, linked to that file; not after a cancelled Save or a public key; a new key takes the offer away |
+| `keygen.spec.ts` | a converted key can go to Credentials too |
 | `settings.spec.ts` | every section opens |
 | `settings.spec.ts` | a theme is applied to the window at once and kept after a restart |
 | `settings.spec.ts` | the interface scale is applied when the mouse lets go, not during the drag; with the keys after a pause |
@@ -1148,6 +1164,9 @@ Source: [ui/e2e](../ui/e2e).
 | `credentials.spec.ts` | a session uses a key from Credentials; the page counts it and the delete question names it (and the login that uses it) |
 | `credentials.spec.ts` | "Paste key…" in the session editor stores the key under its name and selects it |
 | `credentials.spec.ts` | the key generator saves a new key to Credentials |
+| `credentials.spec.ts` | "Add to Credentials…" in the session editor offers the other sessions with the same key file (not those on a login): ticked and saved, they use the key too and keep their path; cancelled, or back to the file, nothing changes |
+| `credentials.spec.ts` | without the tick only the edited session changes |
+| `credentials.spec.ts` | linking a key file in Settings offers it to the sessions that use the file (Windows: written with other slashes and case) |
 | `credentials-logins.spec.ts` | the page lists logins and how they sign in; new (taken name, no way to sign in, a stored password needed), edit keeps the password, duplicate, delete |
 | `credentials-logins.spec.ts` | a session signs in with a saved login: the key, agent and password settings step aside; the username hint; back to the session's settings; the key's delete question names the login |
 | `credentials-logins.spec.ts` | "Use login" in the sidebar for one session and for every SSH session of a folder; "This session's settings" clears it |
@@ -1157,6 +1176,7 @@ Source: [ui/e2e](../ui/e2e).
 | `credentials-master.spec.ts` | set a master password (too short, the two differ, the warning), Lock now (badge, the page's notice); pasting a key while locked asks "Unlock Credentials" (a wrong one says so) and then adds it |
 | `credentials-master.spec.ts` | a connection whose login has a sealed password asks "Unlock Credentials" in the pane (wrong, then right) and connects; "Lock Credentials" in the command palette locks again |
 | `credentials-master.spec.ts` | change (a wrong current one is refused), remove, and reset when it is forgotten (counts what goes; the stored key goes, the linked key and the login stay, asking for its password) |
+| `credentials-master.spec.ts` | "Lock without input" (only with a master password): never by default; after 5 minutes without input they lock, a key press starts the time again; they lock with the computer; the choice is kept (the page's clock is moved on by hand) |
 | `credentials-export.spec.ts` | export (a short password, the two differ), the file written owner-only; a deleted login comes back from the file (a wrong password is refused), what was still here is left as it is; a second import adds nothing |
 | `credentials-export.spec.ts` | a cancelled save exports nothing; exported without secrets, a login that stored its password asks for it after import |
 | `credentials-export.spec.ts` | locked Credentials are unlocked first, then exported |
@@ -1463,6 +1483,22 @@ The same steps on both systems (Debug build): the shell list (at least one, exac
 the default shell, `TERM_PROGRAM` / `COLORTERM`, non-ASCII text both ways, the window size and (macOS) `LANG` for
 bash-like shells, `exit` closes the tab, a second shell from the + menu, and on Windows a WSL distribution if there is one. Prints a `PASS` / `FAIL` line per check and
 exits non-zero on the first failure.
+
+### `checks/credentials-lock.mjs`: Credentials lock by themselves, and `-i credentials:<name>` (Windows and macOS)
+
+```
+node scripts/app.mjs --steps scripts/checks/credentials-lock.mjs --out ../artifacts/check.png
+```
+
+About 75 seconds, against the test SSH server of the Debug build:
+
+- **Lock without input,** with the host's own clock and a time of 12 seconds: input keeps Credentials unlocked past it, then
+  they lock by themselves, the app log says why, and the open connection stays.
+- **The computer is locked or goes to sleep** (Windows): the window gets the messages Windows would send; the computer itself
+  is not locked. With "Never" nothing happens. On macOS lock the screen by hand.
+- **The command line:** `-i credentials:<name>` asks to unlock and signs in with that key; it wins over the login of a `-load`
+  session; an unknown name says so and the connection goes on without a key. `-l user` with a session that uses a login: that
+  user signs in, with the login's key.
 
 ### `checks/snippet-shortcut.mjs`: snippet shortcuts and variables in the real app (Windows and macOS)
 

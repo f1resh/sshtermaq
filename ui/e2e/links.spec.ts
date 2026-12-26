@@ -2,17 +2,17 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /** What the host sends when it was started with arguments: a clicked link (`fromLink`) or a plain command line. */
-async function openRequest(page: Page, fromLink: boolean, proxyCommand = ''): Promise<void> {
+async function openRequest(page: Page, fromLink: boolean, proxyCommand = '', error = ''): Promise<void> {
   await page.evaluate(
-    async ({ fromLink, proxyCommand }) => {
+    async ({ fromLink, proxyCommand, error }) => {
       const module = '/src/shared/defaults.ts';
       const { createDefaultSession } = (await import(module)) as typeof import('../src/shared/defaults');
       const session = createDefaultSession({ host: 'links.example', port: 22, username: 'deploy' });
       if (proxyCommand) session.proxy = { ...session.proxy, type: 'command', localCommand: proxyCommand };
       const emit = (globalThis as unknown as { __mockEmit(ch: string, ...a: unknown[]): void }).__mockEmit;
-      emit('app:onOpenRequest', { session, ...(fromLink ? { fromLink: true } : {}) });
+      emit('app:onOpenRequest', { session, ...(fromLink ? { fromLink: true } : {}), ...(error ? { error } : {}) });
     },
-    { fromLink, proxyCommand }
+    { fromLink, proxyCommand, error }
   );
 }
 
@@ -38,6 +38,12 @@ test.describe('links (ssh://, sftp://, ...)', () => {
     await openRequest(app, false, 'nc %host %port');
     await expect(app.getByRole('tab', { name: /links\.example/ })).toBeVisible();
     await expect(app.getByRole('dialog', { name: 'Open a link?' })).toHaveCount(0);
+  });
+
+  test('a command line with a key name that is not in Credentials says so and still connects', async ({ app }) => {
+    await openRequest(app, false, '', 'There is no key named "home" in Credentials');   // -i credentials:home
+    await expect(app.getByRole('alert').or(app.getByRole('status')).filter({ hasText: 'There is no key named "home" in Credentials. Connecting without it.' })).toBeVisible();
+    await expect(app.getByRole('tab', { name: /links\.example/ })).toBeVisible();
   });
 
   test('"Don\'t ask again" turns the question off, and the setting turns it back on', async ({ app }) => {

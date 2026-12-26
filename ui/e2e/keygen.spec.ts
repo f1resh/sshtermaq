@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { stored } from './forms';
 import { mockDialog, openPalette, savedFiles } from './helpers';
 import type { Page } from '@playwright/test';
 
@@ -110,5 +111,57 @@ test.describe('key generator', () => {
     await mockDialog(app, 'saveTextFile', os === 'darwin' ? '/Users/demo/keys/server.ppk' : 'C:\\keys\\server.ppk');
     await dialog.getByRole('button', { name: 'Convert to .ppk…' }).click();
     await expect.poll(async () => (await savedFiles(app)).at(-1)?.content ?? '').toMatch(/^PuTTY-User-Key-File-3: /);
+  });
+
+  test('a private key saved to a file can go to Credentials, linked to that file', async ({ app, os }) => {
+    const dialog = await openKeygen(app, os);
+    const file = os === 'darwin' ? '/Users/demo/.ssh/fresh' : 'C:\\Users\\demo\\.ssh\\fresh';
+    const offer = dialog.locator('.keygen-saved');
+    const add = offer.getByRole('button', { name: 'Add to Credentials…' });
+    await dialog.getByRole('button', { name: 'Generate', exact: true }).click();
+    const save = dialog.getByRole('button', { name: 'Save private key (OpenSSH)' });
+    await save.click();                                     // cancelled in the save dialog
+    await stored(app);                                      // answered after it: the next answer is not taken by this save
+    await mockDialog(app, 'saveTextFile', `${file}.pub`);
+    await dialog.getByRole('button', { name: 'Save public key' }).click();
+    await expect(app.getByRole('status')).toContainText('fresh.pub');
+    await expect(offer).toHaveCount(0);                     // no private key was saved
+
+    await mockDialog(app, 'saveTextFile', file);
+    await save.click();
+    await expect(offer).toContainText(file);
+    await expect(add).toBeInViewport();                     // scrolled to, as it is below the buttons
+    await add.click();
+    const link = app.getByRole('dialog', { name: 'Add a key file to Credentials' });
+    await expect(link).toContainText('Only the path is stored');
+    await expect(link).toContainText(file);
+    await link.getByRole('textbox', { name: 'Key name' }).fill('fresh key');
+    await link.getByRole('button', { name: 'Add to Credentials' }).click();
+    await expect(link).toBeHidden();
+    await expect(offer).toContainText('In Credentials as “fresh key”, linked to this file.');
+    await expect(add).toHaveCount(0);
+
+    // Another file is offered again; a new key takes the offer away.
+    await mockDialog(app, 'saveTextFile', `${file}.ppk`);
+    await dialog.getByRole('button', { name: 'Save PuTTY .ppk' }).click();
+    await expect(offer).toContainText('fresh.ppk');
+    await expect(add).toBeVisible();
+    await dialog.getByRole('button', { name: 'Generate another' }).click();
+    await expect(offer).toHaveCount(0);
+  });
+
+  test('a converted key can go to Credentials too', async ({ app, os }) => {
+    const dialog = await openKeygen(app, os);
+    const dir = os === 'darwin' ? '/Users/demo/.ssh/' : 'C:\\Users\\demo\\.ssh\\';
+    await dialog.getByRole('radiogroup', { name: 'Mode' }).getByRole('radio', { name: 'Load existing key' }).click();
+    await mockDialog(app, 'openFile', `${dir}old`);
+    await dialog.getByRole('button', { name: 'Browse…' }).click();
+    await mockDialog(app, 'saveTextFile', `${dir}old.ppk`);
+    await dialog.getByRole('button', { name: 'Convert to .ppk…' }).click();
+    await dialog.locator('.keygen-saved').getByRole('button', { name: 'Add to Credentials…' }).click();
+    const link = app.getByRole('dialog', { name: 'Add a key file to Credentials' });
+    await expect(link).toContainText('PuTTY v3');
+    await link.getByRole('button', { name: 'Add to Credentials' }).click();
+    await expect(dialog.locator('.keygen-saved')).toContainText('In Credentials as');
   });
 });

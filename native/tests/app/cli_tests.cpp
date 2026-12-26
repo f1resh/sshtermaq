@@ -338,6 +338,132 @@ TEST_CASE("cli: -load merges saved session, explicit options win regardless of o
     REQUIRE_FALSE(r.errors.empty());
 }
 
+TEST_CASE("cli: -i credentials:<name> takes a key of Credentials", "[app][cli][vault]") {
+    test::TempDir tmp;
+    CliContext ctx = makeContext(tmp.path());
+    ctx.findKey = [](const std::string& name) -> std::optional<std::string> {
+        return iequals(name, "work laptop") ? std::optional<std::string>("key-1") : std::nullopt;
+    };
+    auto r = parse({"-i", "credentials:Work Laptop", "h.test"}, ctx);
+    REQUIRE(r.errors.empty());
+    CHECK(r.request->session.ssh.auth.keyId == "key-1");
+    CHECK(r.request->session.ssh.auth.privateKeyPath.empty());
+    CHECK(r.request->error.empty());
+    CHECK_FALSE(toJson(*r.request).contains("error"));
+    r = parse({"-i", "CREDENTIALS: work laptop ", "h.test"}, ctx);
+    CHECK(r.request->session.ssh.auth.keyId == "key-1");
+
+    // No such key: the connection still opens, without a key, and the page is given the reason.
+    r = parse({"-i", "credentials:home", "h.test"}, ctx);
+    REQUIRE(r.request);
+    REQUIRE(r.errors.size() == 1);
+    CHECK(r.request->session.ssh.auth.keyId.empty());
+    CHECK(r.request->session.ssh.auth.privateKeyPath.empty());
+    CHECK(r.request->error == "There is no key named \"home\" in Credentials");
+    CHECK(toJson(*r.request)["error"] == r.request->error);
+    r = parse({"-i", "credentials:", "h.test"}, ctx);
+    CHECK_FALSE(r.request->error.empty());
+
+    // The last -i counts, whichever kind it is.
+    r = parse({"-i", "credentials:home", "-i", "credentials:work laptop", "h.test"}, ctx);
+    CHECK(r.request->session.ssh.auth.keyId == "key-1");
+    CHECK(r.request->error.empty());
+    r = parse({"-i", "credentials:work laptop", "-i", "id.ppk", "h.test"}, ctx);
+    CHECK(r.request->session.ssh.auth.keyId.empty());
+    CHECK_FALSE(r.request->session.ssh.auth.privateKeyPath.empty());
+}
+
+TEST_CASE("cli: -i wins over the key and the login of a -load session", "[app][cli][vault]") {
+    test::TempDir tmp;
+    CliContext ctx = makeContext(tmp.path());
+    ctx.findKey = [](const std::string& name) { return name == "work" ? std::optional<std::string>("key-1") : std::nullopt; };
+    ctx.findLogin = [](const std::string& id) -> std::optional<VaultLogin> {
+        if (id != "login-1") return std::nullopt;
+        VaultLogin login;
+        login.id = id;
+        login.username = "deploy";
+        return login;
+    };
+    bool withLogin = false;
+    ctx.findSession = [&withLogin](const std::string&) {
+        SessionConfig s;
+        s.id = "saved-1";
+        s.host = "router.test";
+        s.username = "admin";
+        s.ssh.auth.keyId = "own-key";
+        s.ssh.auth.privateKeyPath = "own.ppk";
+        if (withLogin) s.ssh.auth.loginId = "login-1";
+        return std::optional(s);
+    };
+    auto r = parse({"-load", "x"}, ctx);
+    CHECK(r.request->session.ssh.auth.keyId == "own-key");  // without -i nothing changes
+
+    r = parse({"-i", "credentials:work", "-load", "x"}, ctx);
+    CHECK(r.request->session.ssh.auth.keyId == "key-1");
+    CHECK(r.request->session.ssh.auth.privateKeyPath.empty());
+    CHECK(r.request->session.username == "admin");
+    r = parse({"-load", "x", "-i", "other.ppk"}, ctx);
+    CHECK(r.request->session.ssh.auth.keyId.empty());
+    CHECK(sys::toPath(r.request->session.ssh.auth.privateKeyPath).filename() == "other.ppk");
+
+    // A login gives way as a whole; its user name stays, unless another one is given.
+    withLogin = true;
+    r = parse({"-load", "x"}, ctx);
+    CHECK(r.request->session.ssh.auth.loginId == "login-1");
+    r = parse({"-load", "x", "-i", "credentials:work"}, ctx);
+    CHECK(r.request->session.ssh.auth.loginId.empty());
+    CHECK(r.request->session.ssh.auth.keyId == "key-1");
+    CHECK(r.request->session.username == "deploy");
+    r = parse({"-load", "x", "-l", "root", "-i", "credentials:work"}, ctx);
+    CHECK(r.request->session.username == "root");
+}
+
+TEST_CASE("cli: another user than the login of a -load session", "[app][cli][vault]") {
+    CliContext ctx = makeContext();
+    VaultLogin login;
+    login.id = "login-1";
+    login.username = "deploy";
+    login.password = "stored";
+    login.keyId = "login-key";
+    login.useAgent = true;
+    ctx.findLogin = [&login](const std::string& id) { return id == login.id ? std::optional(login) : std::nullopt; };
+    std::string loginId = "login-1";
+    ctx.findSession = [&loginId](const std::string&) {
+        SessionConfig s;
+        s.id = "saved-1";
+        s.host = "router.test";
+        s.username = "admin";
+        s.ssh.auth.keyId = "own-key";
+        s.ssh.auth.tryAgent = false;
+        s.ssh.auth.loginId = loginId;
+        return std::optional(s);
+    };
+    // -l and user@host alike: that user, with the login's key and agent, but not its stored password.
+    for (const auto& args : {std::vector<std::string>{"-load", "x", "-l", "root"}, std::vector<std::string>{"-load", "x", "root@router.test"},
+                             std::vector<std::string>{"-load", "x", "other@router.test", "-l", "root"}}) {
+        const auto r = parse(args, ctx);
+        const auto& s = r.request->session;
+        CHECK(s.username == "root");
+        CHECK(s.ssh.auth.loginId.empty());
+        CHECK(s.ssh.auth.keyId == "login-key");
+        CHECK(s.ssh.auth.tryAgent);
+        CHECK(s.ssh.auth.password);
+    }
+    // The login's own user, or none: the login stays as it is.
+    CHECK(parse({"-load", "x", "-l", "deploy"}, ctx).request->session.ssh.auth.loginId == "login-1");
+    CHECK(parse({"-load", "x"}, ctx).request->session.ssh.auth.loginId == "login-1");
+    // A login without a password keeps passwords off.
+    login.password = "none";
+    auto r = parse({"-load", "x", "-l", "root"}, ctx);
+    CHECK_FALSE(r.request->session.ssh.auth.password);
+    CHECK_FALSE(r.request->session.ssh.auth.keyboardInteractive);
+    // A deleted login: the session's own settings count anyway.
+    loginId = "gone";
+    r = parse({"-load", "x", "-l", "root"}, ctx);
+    CHECK(r.request->session.username == "root");
+    CHECK(r.request->session.ssh.auth.keyId == "own-key");
+}
+
 TEST_CASE("cli: port forwarding specs", "[app][cli]") {
     auto r = parse({"-L", "5110:pop.test:110", "-L", "127.0.0.5:23:localhost:23", "-R", "5023:tn.test:23", "-D", "4096", "-D",
                     "[::1]:1080", "-L8080:web.test:80", "h.test"});
@@ -511,6 +637,12 @@ TEST_CASE("cli: parse with a real Store (-load + default template)", "[app][cli]
     REQUIRE(r.request);
     REQUIRE(r.request->savedSessionId == id);
     REQUIRE(r.request->session.host == "lab.test");
+
+    VaultKey key;
+    key.name = "Work laptop";
+    const std::string keyId = store.vault().addKeyText(key, "not checked here").id;
+    r = parseCommandLine({"-load", "lab box", "-i", "credentials:work laptop"}, store, tmp.path());
+    REQUIRE(r.request->session.ssh.auth.keyId == keyId);
 
     r = parseCommandLine({"adhoc.test"}, store, tmp.path());
     REQUIRE(r.request->session.username == "templ");

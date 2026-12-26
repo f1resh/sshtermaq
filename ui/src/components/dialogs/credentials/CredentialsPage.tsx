@@ -12,14 +12,14 @@ import { Button, IconButton, Modal, TextInput, toast } from '@/components/ui';
 import { useSessions } from '@/store/data';
 import { requestUnlock, useVaultKeys, useVaultLogins, useVaultStatus } from '@/store/vault';
 import { osTerms } from '@shared/platform';
-import type { VaultKey, VaultLogin } from '@shared/types';
+import type { SessionConfig, VaultKey, VaultLogin } from '@shared/types';
 import { Badge, Callout } from '../common/controls';
 import { errorMessage } from '../common/hooks';
 import { AddKeyDialog } from './AddKeyDialog';
 import { ExportImportSection } from './ExportImport';
 import { LoginDialog } from './LoginDialog';
 import { MasterPasswordSection } from './MasterPassword';
-import { loginSummary, loginsUsingKey, nameTaken, sessionsUsingKey, sessionsUsingLogin, shortKeyType } from './vaultModel';
+import { loginSummary, loginsUsingKey, nameTaken, sessionsUsingKey, sessionsUsingLogin, shortKeyType, withKey } from './vaultModel';
 
 type Adding = { mode: 'paste' } | { mode: 'file'; path: string } | null;
 type LoginEdit = { login?: VaultLogin; duplicate?: boolean } | null;
@@ -203,9 +203,9 @@ export function CredentialsPage() {
           mode={adding.mode}
           path={adding.mode === 'file' ? adding.path : ''}
           onClose={() => setAdding(null)}
-          onAdded={(k) => {
+          onAdded={(k, users) => {
             setAdding(null);
-            toast.success('Key added', k.name);
+            void useKeyIn(users, k);
           }}
         />
       )}
@@ -234,6 +234,16 @@ export function CredentialsPage() {
       )}
     </>
   );
+}
+
+/** Says the key was added, once the sessions chosen in the dialog use it. */
+async function useKeyIn(users: SessionConfig[], k: VaultKey): Promise<void> {
+  try {
+    if (users.length) await api.sessions.saveMany(withKey(users, k.id));
+    toast.success('Key added', users.length ? `${k.name}, now used by ${users.length} session${users.length === 1 ? '' : 's'}` : k.name);
+  } catch (e) {
+    toast.error('Key added, but the sessions could not be changed', errorMessage(e));
+  }
 }
 
 function RenameKeyDialog({ keyItem, keys, onClose }: { keyItem: VaultKey; keys: VaultKey[]; onClose: () => void }) {

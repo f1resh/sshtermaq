@@ -268,6 +268,8 @@ export interface Api {
     /** True when unlocked; a wrong password answers false after a short, growing wait. */
     unlock(password: string): Promise<boolean>;
     lock(): Promise<void>;
+    /** The user did something in the app: the time of "Lock without input" starts again (src/store/activity.ts). */
+    activity(): void;
     /** The master password is forgotten: deletes every stored secret (stored keys, passwords, passphrases). */
     reset(): Promise<void>;
     /**
@@ -541,6 +543,7 @@ export const API_SCHEMA = {
     removeMaster: 'invoke',
     unlock: 'invoke',
     lock: 'invoke',
+    activity: 'send',
     reset: 'invoke',
     exportFile: 'invoke',
     importFile: 'invoke',

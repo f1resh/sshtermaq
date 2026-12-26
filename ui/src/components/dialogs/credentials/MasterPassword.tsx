@@ -9,13 +9,18 @@
 import { useState, type ReactNode } from 'react';
 import { Lock, LockOpen, ShieldCheck } from 'lucide-react';
 import { api } from '@/bridge/api';
-import { Button, Modal, TextInput, toast } from '@/components/ui';
+import { Button, Modal, Select, TextInput, toast } from '@/components/ui';
+import { useSettings } from '@/store/data';
 import { finishUnlock, useVault, useVaultStatus } from '@/store/vault';
 import { osTerms } from '@shared/platform';
-import { Badge, Callout, FormField } from '../common/controls';
+import { Badge, Callout, FormField, SettingRow } from '../common/controls';
 import { errorMessage } from '../common/hooks';
 
 export const MIN_MASTER = 8;
+
+/** "Lock without input": minutes, 0 = never. */
+const LOCK_AFTER = [0, 5, 15, 60];
+const lockLabel = (m: number) => (m === 0 ? 'Never' : m === 1 ? '1 minute' : `${m} minutes`);
 
 type Open = 'set' | 'unlock' | 'change' | 'remove' | 'reset' | null;
 
@@ -23,6 +28,7 @@ type Open = 'set' | 'unlock' | 'change' | 'remove' | 'reset' | null;
 export function MasterPasswordSection() {
   const status = useVaultStatus();
   const [open, setOpen] = useState<Open>(null);
+  const lockAfter = useSettings((s) => s.settings.behavior.lockCredentialsMinutes);
   const close = () => setOpen(null);
   const lockNow = () =>
     void api.vault
@@ -46,7 +52,9 @@ export function MasterPasswordSection() {
         <p className="muted settings-hint">
           {status === 'locked'
             ? 'Locked: the first connection that needs a stored key, password or passphrase asks for the master password; or unlock here.'
-            : 'Unlocked until the app quits or you lock Credentials.'}
+            : lockAfter
+              ? `Unlocked until ${lockLabel(lockAfter)} without input, the app quits or you lock Credentials.`
+              : 'Unlocked until the app quits or you lock Credentials.'}
         </p>
       )}
       <div className="kb-toolbar vault-master">
@@ -73,6 +81,21 @@ export function MasterPasswordSection() {
           </>
         )}
       </div>
+      {status !== 'none' && (
+        <div className="dlg-rows vault-lock-after">
+          <SettingRow
+            label="Lock without input"
+            description={`After this time without a key press or mouse input in SSHTermaq, and when ${osTerms.thisComputer} is locked or goes to sleep. Open connections stay.`}
+          >
+            <Select
+              value={String(lockAfter)}
+              aria-label="Lock without input"
+              options={(LOCK_AFTER.includes(lockAfter) ? LOCK_AFTER : [...LOCK_AFTER, lockAfter]).map((m) => ({ value: String(m), label: lockLabel(m) }))}
+              onChange={(v) => void useSettings.getState().update({ behavior: { lockCredentialsMinutes: Number(v) } })}
+            />
+          </SettingRow>
+        </div>
+      )}
       {open === 'set' && <SetMasterDialog onClose={close} />}
       {open === 'unlock' && <UnlockDialog onDone={close} />}
       {open === 'change' && <ChangeMasterDialog onClose={close} />}
@@ -208,7 +231,7 @@ function UnlockDialog({ onDone }: { onDone: (unlocked: boolean) => void }) {
         onDone(true);
       }}
     >
-      <p className="muted">Enter the master password of Credentials. It is asked once until the app quits or you lock them.</p>
+      <p className="muted">Enter the master password of Credentials. It is asked once, until they are locked again or the app quits.</p>
       <PasswordField label="Master password" value={pw} onChange={setPw} autoFocus />
     </MasterDialog>
   );

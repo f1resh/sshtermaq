@@ -8,7 +8,7 @@
  * "missing" fail as if the file did not exist.
  */
 import type { KeyInfo, KeygenRequest, KeygenResult, VaultKey, VaultLogin } from '@shared/types';
-import { LOCKED_MESSAGE, mockDb, mockVaultLocked, mockVaultState, persistMock, seedVault, seedVaultLogins, type MockVaultEntry } from './core';
+import { LOCKED_MESSAGE, mockDb, mockHost, mockVaultLocked, mockVaultState, persistMock, seedVault, seedVaultLogins, type MockVaultEntry } from './core';
 import type { MockContext } from './index';
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -216,11 +216,29 @@ export function registerKeysMocks(ctx: MockContext): void {
     changed();
     return true;
   });
-  ctx.handle('vault:lock', () => {
+  const lock = () => {
     if (!mockVaultState.unlocked) return;
     mockVaultState.unlocked = false;
     changed();
-  });
+  };
+  ctx.handle('vault:lock', lock);
+  // "Lock without input": the host's clock (native/src/app/VaultAutoLock.h). __mockSystemLocked plays the computer
+  // being locked or going to sleep.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let minutes = 0;
+  const arm = () => {
+    clearTimeout(timer);
+    if (minutes > 0) timer = setTimeout(lock, minutes * 60_000);
+  };
+  const setMinutes = (m: number) => {
+    if (m === minutes) return;
+    minutes = m;
+    arm();
+  };
+  mockHost.settingsChanged = () => setMinutes(mockDb.settings.behavior.lockCredentialsMinutes ?? 0);
+  mockHost.settingsChanged();
+  ctx.on('vault:activity', arm);
+  (globalThis as { __mockSystemLocked?: () => void }).__mockSystemLocked = () => void (minutes > 0 && lock());
   ctx.handle('vault:changeMaster', async (oldPassword: string, newPassword: string) => {
     await delay(80);
     if (!mockDb.vaultMaster) throw new Error('No master password is set');

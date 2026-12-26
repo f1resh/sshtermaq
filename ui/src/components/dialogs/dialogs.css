@@ -1635,6 +1635,15 @@
   background: var(--bg-sunken);
   word-break: break-all;
 }
+.vault-add__others {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vault-add__others > .muted {
+  padding-left: 24px;
+  font-size: var(--fs-sm);
+}
 .vault-add__note {
   margin: 0;
   font-size: var(--fs-sm);
@@ -1789,6 +1798,75 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.vault-lock-after {
+  margin-top: 12px;
+}
+
+/* Key generator */
+.keygen {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.keygen-fixed {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  color: var(--text-muted);
+}
+.keygen-actions,
+.keygen-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.keygen-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.keygen-result__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.keygen-result__head > svg {
+  flex: none;
+  color: var(--accent);
+}
+.keygen-result__spacer {
+  flex: 1;
+}
+.keygen-result__pub {
+  word-break: break-all;
+}
+.keygen-result__facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0;
+}
+.keygen-result__facts dt {
+  color: var(--text-muted);
+}
+.keygen-result__facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.keygen-hint {
+  margin-top: 8px;
+  font-size: var(--fs-sm);
+}
+.keygen-saved {
+  margin-top: 12px;
+}
+.keygen-saved__path {
+  word-break: break-all;
 }
 .vault-import-file {
   display: flex;

@@ -8,7 +8,7 @@
 //   SSHTermaq.exe -local ["shell name" | "command line"]   (a local terminal; not a PuTTY option)
 //
 // Supported PuTTY options: -ssh -telnet -rlogin -raw -serial, -P port, -l user, -pw password, -pwfile file,
-// -i keyfile, -load name, -L/-R/-D (PuTTY/OpenSSH syntax), -A/-a, -X/-x, -C, -4/-6, -N, -m file, -t/-T,
+// -i keyfile (or -i credentials:<name>: a key of Settings > Credentials, by its name), -load name, -L/-R/-D (PuTTY/OpenSSH syntax), -A/-a, -X/-x, -C, -4/-6, -N, -m file, -t/-T,
 // -sercfg, -v, -agent/-noagent, -loghost, -proxycmd, -sessionlog/-sshlog/-sshrawlog, -logoverwrite/-logappend,
 // -2 (accepted). Options that only make sense for console tools (-batch, -nc, -hostkey, ...) are accepted and
 // ignored with a warning.
@@ -48,6 +48,10 @@ struct CliContext {
     SessionConfig defaultTemplate;
     /** Saved session lookup by name (case-insensitive); may be empty. */
     std::function<std::optional<SessionConfig>(const std::string& name)> findSession;
+    /** The id of the key with this name in Credentials (case-insensitive); may be empty. */
+    std::function<std::optional<std::string>(const std::string& name)> findKey;
+    /** A login in Credentials, by its id; may be empty. */
+    std::function<std::optional<VaultLogin>(const std::string& loginId)> findLogin;
     /** Base for relative -i / -m / -pwfile / log paths (second instances forward their own cwd). */
     std::filesystem::path cwd;
 };

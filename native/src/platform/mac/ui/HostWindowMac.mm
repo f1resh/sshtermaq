@@ -201,6 +201,9 @@ private:
     STWebView* web_ = nil;
     STHostDelegate* delegate_ = nil;
     id themeObserver_ = nil;
+    id screenLockObserver_ = nil;   // the screen was locked (NSDistributedNotificationCenter)
+    id sleepObserver_ = nil;        // about to sleep (NSWorkspace)
+    id userSwitchObserver_ = nil;   // another account took over the screen (NSWorkspace)
     CFRunLoopSourceRef source_ = nullptr;
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);  // blocks outliving the window check it
 
@@ -349,6 +352,9 @@ HostWindowMac::~HostWindowMac() {
     mac::setAppEvents(nullptr);
     mac::setMenuBar({}, nullptr);
     if (themeObserver_) [[NSDistributedNotificationCenter defaultCenter] removeObserver:themeObserver_];
+    if (screenLockObserver_) [[NSDistributedNotificationCenter defaultCenter] removeObserver:screenLockObserver_];
+    if (sleepObserver_) [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:sleepObserver_];
+    if (userSwitchObserver_) [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:userSwitchObserver_];
     delegate_.owner = nullptr;
     if (web_) {
         [web_.configuration.userContentController removeScriptMessageHandlerForName:@"st"];
@@ -678,6 +684,22 @@ bool HostWindowMac::create() {
                                                                               usingBlock:^(NSNotification*) {
                                                                                   if (*alive) systemThemeChanged();
                                                                               }];
+
+    // The computer is locked, handed to another account or goes to sleep.
+    void (^locked)(NSNotification*) = ^(NSNotification*) {
+        if (*alive && onSystemLocked) onSystemLocked();
+    };
+    NSNotificationCenter* workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+    NSOperationQueue* main = [NSOperationQueue mainQueue];
+    screenLockObserver_ = [[NSDistributedNotificationCenter defaultCenter] addObserverForName:@"com.apple.screenIsLocked"
+                                                                                       object:nil
+                                                                                        queue:main
+                                                                                   usingBlock:locked];
+    sleepObserver_ = [workspace addObserverForName:NSWorkspaceWillSleepNotification object:nil queue:main usingBlock:locked];
+    userSwitchObserver_ = [workspace addObserverForName:NSWorkspaceSessionDidResignActiveNotification
+                                                 object:nil
+                                                  queue:main
+                                             usingBlock:locked];
 
     [window_ makeKeyAndOrderFront:nil];
     if (maximized_) [window_ zoom:nil];

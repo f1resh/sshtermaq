@@ -2,11 +2,47 @@
  * Pure helpers for Credentials (unit tested in vaultModel.test.ts): which saved sessions use a key, short labels for
  * key types, and the name a new key is offered.
  */
+import { isMac } from '@shared/platform';
 import type { KeyInfo, SessionConfig, VaultImportResult, VaultKey, VaultLogin } from '@shared/types';
 
 /** The saved sessions that use this Credentials key (ssh.auth.keyId), sorted by name. */
 export function sessionsUsingKey(keyId: string, sessions: readonly SessionConfig[]): SessionConfig[] {
   return sessions.filter((s) => s.ssh?.auth?.keyId === keyId).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The same key file, written differently: on Windows neither case nor the kind of slash matters. */
+export function sameKeyFile(a: string, b: string, mac = isMac): boolean {
+  const norm = (p: string) => (mac ? p.trim() : p.trim().replace(/\//g, '\\').toLowerCase());
+  return norm(a) !== '' && norm(a) === norm(b);
+}
+
+/**
+ * The saved SSH sessions that sign in with this key file, sorted by name: not those that use a key or a login from
+ * Credentials (a path they still have from before is not used), nor the session `exceptId`.
+ */
+export function sessionsUsingFile(path: string, sessions: readonly SessionConfig[], exceptId = '', mac = isMac): SessionConfig[] {
+  return sessions
+    .filter((s) => {
+      const a = s.ssh?.auth;
+      return s.protocol === 'ssh' && s.id !== exceptId && !!a && !a.keyId && !a.loginId && sameKeyFile(a.privateKeyPath, path, mac);
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Copies of these sessions that use the Credentials key; the file's path stays, for going back to it. */
+export function withKey(sessions: readonly SessionConfig[], keyId: string): SessionConfig[] {
+  return sessions.map((s) => ({ ...s, ssh: { ...s.ssh, auth: { ...s.ssh.auth, keyId } } }));
+}
+
+/** The key of Credentials that is a link to this file. */
+export function linkedKey(path: string, keys: readonly VaultKey[], mac = isMac): VaultKey | undefined {
+  return keys.find((k) => k.kind === 'file' && sameKeyFile(k.path, path, mac));
+}
+
+/** "web-01, web-02 and 3 more": names for a hint, at most `max` of them. */
+export function someNames(names: readonly string[], max = 5): string {
+  if (names.length <= max + 1) return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
+  return `${names.slice(0, max).join(', ')} and ${names.length - max} more`;
 }
 
 /** The saved sessions that sign in with this login, sorted by name: SSH sessions by ssh.auth.loginId, S3 sessions by

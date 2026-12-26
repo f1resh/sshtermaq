@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 # The version of SSHTermaq (x.y.z): the only place to change it. The 4th part of the file version, the build number,
 # and the commit come from git on every build (cmake/BuildInfo.cmake). See docs/BUILDING.md, "Versions".
-project(SSHTermaq VERSION 1.3.0 LANGUAGES C CXX)
+project(SSHTermaq VERSION 1.4.0 LANGUAGES C CXX)
 if(NOT PROJECT_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
   message(FATAL_ERROR "Give the version as x.y.z in project(SSHTermaq VERSION ...), not '${PROJECT_VERSION}'")
 endif()
@@ -174,7 +174,7 @@ st_library(st_bridge SOURCES ${bridge_src} DEPS st_core)
 # drag & drop, embedded UI; uses st_core.
 st_platform_glob(platform_ui_src ui)
 if(WIN32)
-  set(platform_ui_libs unofficial::webview2::webview2 ole32 shell32 shlwapi uuid dwmapi dwrite shcore comctl32 winmm version)
+  set(platform_ui_libs unofficial::webview2::webview2 ole32 shell32 shlwapi uuid dwmapi dwrite shcore comctl32 winmm version wtsapi32)
 endif()
 if(APPLE)
   set(platform_ui_libs "-framework AppKit" "-framework WebKit" "-framework UniformTypeIdentifiers")

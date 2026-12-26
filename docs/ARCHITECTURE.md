@@ -164,6 +164,19 @@ the whole window; the web view's background is transparent, so the backdrop show
 Full screen has no backdrop. `app:info` says whether the system has backdrops (`backgroundMaterials`); without them the
 saved setting is kept but not applied, and the Settings row says what it needs.
 
+**Credentials lock by themselves.** `app/VaultAutoLock` locks the vault (`Vault::lock`) after
+`behavior.lockCredentialsMinutes` without input in SSHTermaq (0 = never, the default), and at once when the computer is
+locked, handed to another account or goes to sleep. The page reports input (`vault:activity`, `ui/src/store/activity.ts`, at
+most every 5 s and only while a time is set); the clock runs in the host, as the timers of a hidden page are slowed down.
+The window reports the computer through `HostWindow::onSystemLocked`: `WM_WTSSESSION_CHANGE` and `WM_POWERBROADCAST` on
+Windows, `com.apple.screenIsLocked` and `NSWorkspace`'s sleep and user switch notifications on macOS.
+
+**A key by its name.** `-i credentials:<name>` (`app/Cli`) sets the session's `ssh.auth.keyId`. Any `-i` replaces the key
+and the login of the session it is used with; of a login only the user name stays.
+The other way round, `-l user` or `user@host` with a session that uses the login of someone else keeps the login's key and
+agent, but not its stored password. An unknown name is no reason not to
+connect: the request goes on without a key and carries `error`, which the page shows.
+
 **The version check.** `update:check` (`app/UpdateCheck`, in CoreHandlers) makes one HTTPS request through
 `sys/Http` (WinHTTP / NSURLSession, the system's proxy settings, 10 s, at most 1 MB) for GitHub's
 `repos/f1resh/sshtermaq/releases/latest`, reads the tag strictly as N.N.N (drafts and pre-releases are not offered),

@@ -13,6 +13,7 @@ namespace st {
 class Bridge;
 class HostController;
 class Store;
+class VaultAutoLock;
 
 /** Open requests (CLI / second instance) waiting for the UI. Thread-safe. */
 class OpenRequestQueue {
@@ -38,6 +39,7 @@ struct CoreHandlerContext {
     HostController& host;
     AppPaths paths;
     OpenRequestQueue& openRequests;
+    VaultAutoLock& autoLock;
     /** False with --no-update-check: update:check refuses (as it does in a Store package). */
     bool updateChecks = true;
 };

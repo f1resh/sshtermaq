@@ -79,6 +79,7 @@ public:
     KnownHosts& knownHosts() { return knownHosts_; }
     Credentials& credentials() { return credentials_; }
     Vault& vault() { return vault_; }
+    const Vault& vault() const { return vault_; }
     Snippets& snippets() { return snippets_; }
 
     /** Normalizes a session document: merges it over the built-in defaults (unknown fields preserved), repairs

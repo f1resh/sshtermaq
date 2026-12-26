@@ -149,4 +149,51 @@ test.describe('Credentials: master password', () => {
     await expect(dialog.locator('.vault-row', { hasText: 'router' })).toBeVisible();
     await expect(loginRow(dialog, 'deploy@prod')).toContainText('password asked');
   });
+
+  test('"Lock without input": locks after the chosen time, input starts it again; also with the computer', async ({ app }) => {
+    await app.clock.install();   // the mock's host clock runs in the page (src/bridge/mock/keys.ts)
+    await app.reload();
+    let dialog = await openCredentials(app);
+    const lockAfter = dialog.getByRole('combobox', { name: 'Lock without input' });
+    await expect(lockAfter).toHaveCount(0);   // no master password: nothing to lock
+    await vaultCall(app, 'setMaster', 'correct horse');
+    await expect(masterHeading(dialog)).toContainText('Unlocked');
+    await expect(lockAfter).toHaveValue('0');
+    await expect(lockAfter.locator('option')).toHaveText(['Never', '5 minutes', '15 minutes', '60 minutes']);
+    const systemLocked = () => app.evaluate(() => (globalThis as unknown as { __mockSystemLocked(): void }).__mockSystemLocked());
+
+    // Never: neither the time nor a locked computer locks them.
+    await app.clock.fastForward('02:00:00');
+    await systemLocked();
+    await expect(masterHeading(dialog)).toContainText('Unlocked');
+
+    await lockAfter.selectOption({ label: '5 minutes' });
+    await expect(dialog).toContainText('Unlocked until 5 minutes without input');
+    await app.clock.fastForward('04:00');
+    await app.keyboard.press('Shift');   // input: the 5 minutes start again
+    await app.clock.fastForward('04:00');
+    await expect(masterHeading(dialog)).toContainText('Unlocked');
+    await app.clock.fastForward('01:30');
+    await expect(masterHeading(dialog)).toContainText('Locked');
+
+    const unlock = async () => {
+      await dialog.getByRole('button', { name: 'Unlock…' }).last().click();
+      const ask = app.getByRole('dialog', { name: 'Unlock Credentials' });
+      await ask.getByLabel('Master password').fill('correct horse');
+      await ask.getByRole('button', { name: 'Unlock' }).click();
+      await expect(ask).toBeHidden();
+      await expect(masterHeading(dialog)).toContainText('Unlocked');
+    };
+    await unlock();
+    await systemLocked();
+    await expect(masterHeading(dialog)).toContainText('Locked');
+
+    // The choice is kept.
+    await app.reload();
+    dialog = await openCredentials(app);
+    await expect(dialog.getByRole('combobox', { name: 'Lock without input' })).toHaveValue('5');
+    await unlock();
+    await app.clock.fastForward('05:30');
+    await expect(masterHeading(dialog)).toContainText('Locked');
+  });
 });

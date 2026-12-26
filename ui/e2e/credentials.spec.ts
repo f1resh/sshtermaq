@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { stored, storedSession } from './forms';
 import { editSession, editorPage, mockDialog, openPalette } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
@@ -144,5 +145,102 @@ test.describe('Credentials: keys', () => {
     await keygen.getByRole('button', { name: 'Close' }).last().click();
     const dialog = await openCredentials(app);
     await expect(row(dialog, 'fresh key')).toContainText('Stored');
+  });
+
+  /** Gives saved sessions a key file (and Credentials keys or logins, by session name) through the app's own bridge. */
+  const useFile = (page: Page, path: string, names: string[], auth: Record<string, { keyId?: string; loginId?: string }> = {}) =>
+    page.evaluate(
+      async ([p, list, extra]) => {
+        const module = '/src/bridge/api.ts';
+        const { api } = (await import(module)) as typeof import('../src/bridge/api');
+        const sessions = (await api.sessions.list()).filter((s) => list.includes(s.name));
+        for (const s of sessions) Object.assign(s.ssh.auth, { privateKeyPath: p }, extra[s.name]);
+        await api.sessions.saveMany(sessions);
+      },
+      [path, names, auth] as const
+    );
+  const keyIds = async (page: Page, names: string[]) => Promise.all(names.map(async (n) => (await storedSession(page, n)).ssh.auth.keyId));
+
+  test('"Add to Credentials…" in the session editor: also for the other sessions with the same key file, once saved', async ({ app, os }) => {
+    const path = os === 'darwin' ? '/Users/demo/.ssh/shared.ppk' : 'C:\\Users\\demo\\.ssh\\shared.ppk';
+    // db-primary has the file too, but signs in with a login: its path is not used.
+    await useFile(app, path, ['web-01', 'web-02', 'db-primary'], { 'db-primary': { loginId: 'login-deploy' } });
+
+    const addKey = async (name: string, share: boolean) => {
+      const editor = await editSession(app, 'web-01');
+      await editorPage(editor, 'Authentication');
+      await editor.getByRole('button', { name: 'Add to Credentials…' }).click();
+      const add = app.getByRole('dialog', { name: 'Add a key file to Credentials' });
+      const also = add.getByRole('checkbox', { name: 'Also use it in 1 other session with this key file' });
+      await expect(also).not.toBeChecked();
+      await expect(add.locator('.vault-add__others')).toContainText('web-02');
+      if (share) await also.check();
+      await add.getByRole('textbox', { name: 'Key name' }).fill(name);
+      await add.getByRole('button', { name: 'Add to Credentials' }).click();
+      await expect(add).toBeHidden();
+      return editor;
+    };
+
+    // Ticked, but the editor is cancelled: no session changes.
+    let editor = await addKey('first', true);
+    await expect(editor).toContainText('1 other session uses it too once you save.');
+    await editor.getByRole('button', { name: 'Cancel' }).click();
+    await app.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(editor).toBeHidden();
+    expect(await keyIds(app, ['web-01', 'web-02'])).toEqual(['', '']);
+
+    // Ticked, then this session goes back to its file: the other one stays as it is too.
+    editor = await addKey('second', true);
+    await editor.getByRole('radiogroup', { name: 'Key source' }).getByRole('radio', { name: 'Key file' }).click();
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(editor).toBeHidden();
+    expect(await keyIds(app, ['web-01', 'web-02'])).toEqual(['', '']);
+
+    // Ticked and saved: both use the key; the path stays for going back to it.
+    editor = await addKey('shared', true);
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(editor).toBeHidden();
+    await expect(app.getByRole('status')).toContainText('1 other session uses it from Credentials now.');
+    const [mine, other, login] = await keyIds(app, ['web-01', 'web-02', 'db-primary']);
+    expect(mine).not.toBe('');
+    expect(other).toBe(mine);
+    expect(login).toBe('');
+    expect((await storedSession(app, 'web-02')).ssh.auth.privateKeyPath).toBe(path);
+
+    const dialog = await openCredentials(app);
+    await expect(row(dialog, 'shared')).toContainText('2 sessions');
+  });
+
+  test('"Add to Credentials…" without the tick changes only the edited session', async ({ app, os }) => {
+    const path = os === 'darwin' ? '/Users/demo/.ssh/shared.ppk' : 'C:\\Users\\demo\\.ssh\\shared.ppk';
+    await useFile(app, path, ['web-01', 'web-02']);
+    const editor = await editSession(app, 'web-01');
+    await editorPage(editor, 'Authentication');
+    await editor.getByRole('button', { name: 'Add to Credentials…' }).click();
+    await app.getByRole('dialog', { name: 'Add a key file to Credentials' }).getByRole('button', { name: 'Add to Credentials' }).click();
+    await expect(editor).toContainText('Linked file');
+    await expect(editor).not.toContainText('once you save');
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(editor).toBeHidden();
+    const [mine, other] = await keyIds(app, ['web-01', 'web-02']);
+    expect(mine).not.toBe('');
+    expect(other).toBe('');
+  });
+
+  test('linking a key file in Settings offers it to the sessions that use the file', async ({ app, os }) => {
+    const path = os === 'darwin' ? '/Users/demo/.ssh/shared.ppk' : 'C:\\Users\\demo\\.ssh\\shared.ppk';
+    // On Windows the same file, written another way.
+    await useFile(app, os === 'darwin' ? path : 'c:/users/demo/.ssh/SHARED.ppk', ['web-01', 'web-02']);
+    const dialog = await openCredentials(app);
+    await mockDialog(app, 'openFile', path);
+    await dialog.getByRole('button', { name: 'Link a key file…' }).click();
+    const link = app.getByRole('dialog', { name: 'Add a key file to Credentials' });
+    await link.getByRole('checkbox', { name: 'Also use it in 2 sessions with this key file' }).check();
+    await expect(link.locator('.vault-add__others')).toContainText('web-01 and web-02');
+    await link.getByRole('textbox', { name: 'Key name' }).fill('shared');
+    await link.getByRole('button', { name: 'Add to Credentials' }).click();
+    await expect(app.getByRole('status')).toContainText('shared, now used by 2 sessions');
+    await expect(row(dialog, 'shared')).toContainText('2 sessions');
+    expect((await stored(app)).sessions.filter((s) => s.ssh.auth.keyId).map((s) => s.name).sort()).toEqual(['web-01', 'web-02']);
   });
 });

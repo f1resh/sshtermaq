@@ -138,6 +138,8 @@ public:
     std::function<void(bool fullscreen)> onFullscreenChanged;
     /** The OS switched between light and dark appearance. */
     std::function<void(bool dark)> onSystemThemeChanged;
+    /** The user locked the computer (or switched to another account), or it is about to sleep. */
+    std::function<void()> onSystemLocked;
     /** The placement to restore when the window is created; nullopt: a default size, centred. */
     std::function<std::optional<WindowPlacement>()> loadPlacement;
     /** The placement changed (often, while resizing); `final` when the window is closing. */

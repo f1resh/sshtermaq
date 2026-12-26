@@ -20,13 +20,14 @@ import { StatusBar } from '@/components/statusbar/StatusBar';
 import { TitleBar } from '@/components/titlebar/TitleBar';
 import { initFilesConnections } from '@/components/files/filesConn';
 import { initFilesEvents } from '@/components/files/filesStore';
-import { ContextMenuHost, ToastHost } from '@/components/ui';
+import { ContextMenuHost, toast, ToastHost } from '@/components/ui';
 import { initDataStores, useSessions, useSettings } from '@/store/data';
 import { confirmDialog, confirmWithOption, useUi } from '@/store/ui';
 import { tabTitle, useWorkspace } from '@/store/workspace';
 import { loadAdminTerminals } from '@/store/adminTerminals';
 import { pickDefaultShell, useShells } from '@/store/shells';
 import { resolveLocalTarget, shellToOpen } from '@/components/quickconnect/local';
+import { installActivityReports } from '@/store/activity';
 import { restoreAtStart } from '@/store/restoreAtStart';
 import { startUpdateChecks } from '@/store/updates';
 import { startWorkspaceAutosave } from '@/store/workspacePersist';
@@ -51,6 +52,7 @@ async function openRequest(req: OpenRequest) {
     if (!answer.ok) return;
     if (answer.checked) void useSettings.getState().update({ behavior: { confirmLinks: false } });
   }
+  if (req.error) toast.error('Command line', `${req.error}. Connecting without it.`);
   const saved = req.savedSessionId ? useSessions.getState().byId(req.savedSessionId) : undefined;
   if (!saved && req.session.protocol === 'local') {
     // -local [shell name | command line]: resolved like quick connect's "local:".
@@ -159,6 +161,7 @@ export function App() {
     const uninstallKeys = installKeybindings((id) => runCommand(id), (s) => void runSnippet(s));
     const uninstallMenuBar = installMenuBar();
     const uninstallFocus = installTerminalFocus();
+    const uninstallActivity = installActivityReports();
     initDataStores()
       .then(() => setReady(true))
       .catch((e) => {
@@ -169,6 +172,7 @@ export function App() {
       uninstallKeys();
       uninstallMenuBar();
       uninstallFocus();
+      uninstallActivity();
     };
   }, []);
 

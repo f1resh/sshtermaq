@@ -53,6 +53,8 @@ public:
     std::function<int()> activeSessionCount;
     /** The page starts (re)loading: what was handed to it must be offered again (open requests). */
     std::function<void()> onPageLoading;
+    /** The computer was locked or goes to sleep (Credentials may lock with it). */
+    std::function<void()> onSystemLocked;
     /** Hands a link that leaves the app to the OS (ui::shell::openExternal; tests replace it). */
     std::function<void(const std::string& url)> openExternal;
 

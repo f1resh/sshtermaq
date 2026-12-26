@@ -317,16 +317,17 @@ const KEY_SOURCES: readonly SegmentOption<KeySource>[] = [
 /**
  * The session's private key: a key file (a path, as before), or a key from Credentials (ssh.auth.keyId, which wins
  * over the path). "Paste key…" stores a pasted key in Credentials under a name and selects it; "Add to Credentials…"
- * links the chosen key file there.
+ * links the chosen key file there, and can let the other sessions with that file use it too (when this one is saved).
  */
 function PrivateKeySection() {
-  const { draft, update } = useEditor();
+  const { draft, update, isDefault, sharedKey, setSharedKey } = useEditor();
   const a = draft.ssh.auth;
   const keys = useVaultKeys();
   const loaded = useVault((s) => s.loaded);
   const [source, setSource] = useState<KeySource>(a.keyId ? 'vault' : 'file');
   const [adding, setAdding] = useState<{ mode: 'paste' } | { mode: 'file'; path: string } | null>(null);
   const chosen = keys.find((k) => k.id === a.keyId);
+  const shared = sharedKey && sharedKey.keyId === a.keyId ? sharedKey.sessionIds.length : 0;
   return (
     <Section title="Private key" description="A PuTTY .ppk or OpenSSH / PEM private key: a file of this session, or one kept in Credentials.">
       <div className="vault-source">
@@ -389,15 +390,22 @@ function PrivateKeySection() {
               }
             />
           )}
+          {shared > 0 && (
+            <p className="muted vault-login-summary">
+              {shared} other session{shared === 1 ? ' uses' : 's use'} it too once you save.
+            </p>
+          )}
         </>
       )}
       {adding && (
         <AddKeyDialog
           mode={adding.mode}
           path={adding.mode === 'file' ? adding.path : ''}
+          editing={isDefault ? '' : draft.id}
           onClose={() => setAdding(null)}
-          onAdded={(k) => {
+          onAdded={(k, users) => {
             setAdding(null);
+            setSharedKey(users.length && adding.mode === 'file' ? { keyId: k.id, path: adding.path, sessionIds: users.map((s) => s.id) } : null);
             setSource('vault');
             update((d) => void (d.ssh.auth.keyId = k.id));
           }}

@@ -401,6 +401,7 @@ export function createDefaultSettings(): AppSettings {
       scrollOnOutput: false,
       scrollOnKeystroke: true,
       sessionDoubleClick: 'tab',
+      lockCredentialsMinutes: 0,
       checkForUpdates: true
     },
     keybindings: { ...DEFAULT_KEYBINDINGS },

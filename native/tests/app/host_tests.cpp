@@ -257,6 +257,15 @@ TEST_CASE("host: menu bar commands and the title bar insets reach the page", "[a
     CHECK(f.h.eventsOn("window:onChromeInsets").size() == 3);
 }
 
+TEST_CASE("host: the computer being locked or going to sleep is passed on", "[app][host]") {
+    HostFixture f;
+    f.window.onSystemLocked();  // nobody listens
+    int locked = 0;
+    f.host.onSystemLocked = [&locked] { ++locked; };
+    f.window.onSystemLocked();
+    CHECK(locked == 1);
+}
+
 TEST_CASE("host: the controller releases the window's hooks", "[app][host]") {
     TempDir data;
     Store store(data.path());
@@ -272,6 +281,7 @@ TEST_CASE("host: the controller releases the window's hooks", "[app][host]") {
     CHECK_FALSE(window.onWebMessage);
     CHECK_FALSE(window.serveUi);
     CHECK_FALSE(window.onMenuCommand);
+    CHECK_FALSE(window.onSystemLocked);
     CHECK_FALSE(window.onChromeInsetsChanged);
     window.requestClose();
     CHECK(window.closed);

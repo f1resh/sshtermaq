@@ -188,6 +188,7 @@ Json toJson(const OpenRequest& r) {
     if (!r.view.empty()) j["view"] = r.view;
     if (!r.remotePath.empty()) j["remotePath"] = r.remotePath;
     if (r.fromLink) j["fromLink"] = true;
+    if (!r.error.empty()) j["error"] = r.error;
     return j;
 }
 

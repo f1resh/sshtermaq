@@ -53,6 +53,9 @@ HostController::HostController(ui::HostWindow& window, Bridge& bridge, Store& st
         bridge_.emit("app:onFullscreenChanged", Json::array({fullscreen}));
     };
     window_.onSystemThemeChanged = [this](bool dark) { bridge_.emit("app:onSystemThemeChanged", Json::array({dark})); };
+    window_.onSystemLocked = [this] {
+        if (onSystemLocked) onSystemLocked();
+    };
     window_.onMenuCommand = [this](const std::string& command) { bridge_.emit("window:onMenuCommand", Json::array({command})); };
     window_.onChromeInsetsChanged = [this](const ui::ChromeInsets& insets) {
         insets_ = insets;
@@ -73,6 +76,7 @@ HostController::~HostController() {
     window_.onMaximizedChanged = nullptr;
     window_.onFullscreenChanged = nullptr;
     window_.onSystemThemeChanged = nullptr;
+    window_.onSystemLocked = nullptr;
     window_.onMenuCommand = nullptr;
     window_.onChromeInsetsChanged = nullptr;
     window_.loadPlacement = nullptr;

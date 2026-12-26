@@ -595,6 +595,9 @@ export interface AppSettings {
     scrollOnKeystroke: boolean;
     /** What double-click on a sidebar session does. */
     sessionDoubleClick: 'tab' | 'split';
+    /** Credentials (with a master password) lock after this many minutes without input in SSHTermaq, and when the
+     *  computer is locked or goes to sleep; 0 = only when the app quits or "Lock now". */
+    lockCredentialsMinutes: number;
     /** Look for a new version once a day (GitHub's latest release). Not in the Store build, which the Store updates. */
     checkForUpdates: boolean;
   };
@@ -1230,6 +1233,8 @@ export interface OpenRequest {
   remotePath?: string;
   /** Opened by a link (scheme://...): asked about first (settings.behavior.confirmLinks). */
   fromLink?: boolean;
+  /** Something the command line asked for could not be used (-i credentials:<unknown name>). */
+  error?: string;
 }
 
 /** A shell installed on this computer (shells:list). */

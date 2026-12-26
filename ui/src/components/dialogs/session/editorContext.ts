@@ -11,6 +11,13 @@ export interface PasswordChange {
   value: string;
 }
 
+export interface SharedKey {
+  keyId: string;
+  /** The key file the other sessions had when the key was added. */
+  path: string;
+  sessionIds: string[];
+}
+
 export interface EditorContextValue {
   draft: SessionConfig;
   initial: SessionConfig;
@@ -30,6 +37,9 @@ export interface EditorContextValue {
   setStashedCustomScheme: (s: ColorScheme | undefined) => void;
   passwordChange: PasswordChange | null;
   setPasswordChange: (c: PasswordChange | null) => void;
+  /** "Also use it in N other sessions" (a key file added to Credentials): done on save, if this session still uses the key. */
+  sharedKey: SharedKey | null;
+  setSharedKey: (k: SharedKey | null) => void;
   confirm: (o: NestedConfirmOptions) => Promise<boolean>;
 }
 

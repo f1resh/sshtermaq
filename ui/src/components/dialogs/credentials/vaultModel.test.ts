@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDefaultSession } from '@shared/defaults';
 import type { VaultImportResult, VaultKey, VaultLogin } from '@shared/types';
 import { switchProtocol } from '../session/sessionModel';
-import { importSummary, keyLabel, keysAndLogins, loginNameTaken, loginSummary, loginsUsingKey, nameTaken, sessionsUsingKey, sessionsUsingLogin, shortKeyType, suggestedKeyName } from './vaultModel';
+import { importSummary, keyLabel, keysAndLogins, linkedKey, loginNameTaken, loginSummary, loginsUsingKey, nameTaken, sameKeyFile, sessionsUsingFile, sessionsUsingKey, sessionsUsingLogin, shortKeyType, someNames, suggestedKeyName, withKey } from './vaultModel';
 
 const key = (over: Partial<VaultKey> = {}): VaultKey => ({
   id: 'k1',
@@ -30,6 +30,46 @@ describe('Credentials helpers', () => {
     c.ssh.auth.privateKeyPath = 'C:/keys/k1';  // a key file of its own: not a Credentials key
     expect(sessionsUsingKey('k1', [a, b, c]).map((s) => s.name)).toEqual(['web-01', 'web-02']);
     expect(sessionsUsingKey('other', [a, b, c])).toEqual([]);
+  });
+
+  it('the same key file: case and slashes on Windows, exactly on macOS', () => {
+    expect(sameKeyFile('C:\\Keys\\id_rsa', 'c:/keys/ID_RSA ', false)).toBe(true);
+    expect(sameKeyFile('C:\\Keys\\id_rsa', 'C:\\Keys\\id_rsa.ppk', false)).toBe(false);
+    expect(sameKeyFile('/Users/me/.ssh/id_rsa', ' /Users/me/.ssh/id_rsa', true)).toBe(true);
+    expect(sameKeyFile('/Users/me/.ssh/id_rsa', '/Users/me/.ssh/ID_RSA', true)).toBe(false);
+    expect(sameKeyFile('', '  ', false)).toBe(false);  // no file is not a file they share
+  });
+
+  it('finds the sessions that sign in with a key file, not those on Credentials already', () => {
+    const make = (name: string, auth: Partial<ReturnType<typeof createDefaultSession>['ssh']['auth']>, over = {}) => {
+      const s = createDefaultSession({ name, ...over });
+      Object.assign(s.ssh.auth, { privateKeyPath: 'C:\\Keys\\work.ppk', ...auth });
+      return s;
+    };
+    const web2 = make('web-02', {});
+    const web1 = make('web-01', { privateKeyPath: 'c:/keys/WORK.ppk' });
+    const all = [web2, web1, make('has a key', { keyId: 'k9' }), make('has a login', { loginId: 'l1' }), make('another file', { privateKeyPath: 'C:\\Keys\\x' }), make('telnet', {}, { protocol: 'telnet' })];
+    expect(sessionsUsingFile('C:\\Keys\\work.ppk', all, '', false).map((s) => s.name)).toEqual(['web-01', 'web-02']);
+    expect(sessionsUsingFile('C:\\Keys\\work.ppk', all, web1.id, false).map((s) => s.name)).toEqual(['web-02']);
+    expect(sessionsUsingFile('', all, '', false)).toEqual([]);
+
+    const [changed] = withKey([web2], 'k1');
+    expect(changed.ssh.auth).toEqual({ ...web2.ssh.auth, keyId: 'k1' });  // the path stays
+    expect(changed.name).toBe('web-02');
+    expect(web2.ssh.auth.keyId).toBe('');  // a copy
+  });
+
+  it('finds the key that is a link to a file', () => {
+    const link = key({ id: 'k2', kind: 'file', path: 'C:\\Keys\\id' });
+    expect(linkedKey('c:/keys/id', [key(), link], false)).toBe(link);
+    expect(linkedKey('c:/keys/id2', [key(), link], false)).toBeUndefined();
+  });
+
+  it('names for a hint, cut short', () => {
+    expect(someNames([])).toBe('');
+    expect(someNames(['a'])).toBe('a');
+    expect(someNames(['a', 'b', 'c'], 2)).toBe('a, b and c');  // never "and 1 more"
+    expect(someNames(['a', 'b', 'c', 'd'], 2)).toBe('a, b and 2 more');
   });
 
   it('short key type names', () => {

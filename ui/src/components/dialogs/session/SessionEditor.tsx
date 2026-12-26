@@ -14,7 +14,8 @@ import type { ColorScheme, SessionConfig } from '@shared/types';
 import { NavList, type NavItem } from '../common/controls';
 import { CloseGuardContext, errorMessage, useCloseGuards, useStableCallback } from '../common/hooks';
 import { useNestedConfirm } from '../common/NestedConfirm';
-import { EditorContext, getPath, type EditorContextValue, type PasswordChange } from './editorContext';
+import { sessionsUsingFile, withKey } from '../credentials/vaultModel';
+import { EditorContext, getPath, type EditorContextValue, type PasswordChange, type SharedKey } from './editorContext';
 import {
   SESSION_SECTIONS,
   defaultSessionPatch,
@@ -154,6 +155,7 @@ export function SessionEditor({ dialog, onClose }: { dialog: SessionEditorState;
   const [busy, setBusy] = useState<false | 'save' | 'connect'>(false);
   const [stashedCustomScheme, setStashedCustomScheme] = useState<ColorScheme | undefined>(initial.appearance.customScheme);
   const [passwordChange, setPasswordChange] = useState<PasswordChange | null>(null);
+  const [sharedKey, setSharedKey] = useState<SharedKey | null>(null);
   const settings = useSettings((s) => s.settings);
   const sessions = useSessions((s) => s.sessions);
   const folders = useSessions((s) => s.folders);
@@ -220,6 +222,8 @@ export function SessionEditor({ dialog, onClose }: { dialog: SessionEditorState;
     setStashedCustomScheme,
     passwordChange,
     setPasswordChange,
+    sharedKey,
+    setSharedKey,
     confirm: nested.confirm
   };
 
@@ -241,6 +245,19 @@ export function SessionEditor({ dialog, onClose }: { dialog: SessionEditorState;
   });
   const { registry, guardedClose } = useCloseGuards(() => void requestClose());
 
+  /** The other sessions chosen with "Add to Credentials…" use the key too, unless this one went back or they changed. */
+  const shareKey = async () => {
+    if (!sharedKey || draft.ssh.auth.keyId !== sharedKey.keyId) return;
+    const others = sessionsUsingFile(sharedKey.path, useSessions.getState().sessions, draft.id).filter((s) => sharedKey.sessionIds.includes(s.id));
+    if (!others.length) return;
+    try {
+      await api.sessions.saveMany(withKey(others, sharedKey.keyId));
+      toast.success('Key shared', `${others.length} other session${others.length === 1 ? ' uses' : 's use'} it from Credentials now.`);
+    } catch (e) {
+      toast.error('Could not change the other sessions', errorMessage(e));
+    }
+  };
+
   const save = async (connect: boolean) => {
     if (busy) return;
     setAttempted(true);
@@ -256,6 +273,7 @@ export function SessionEditor({ dialog, onClose }: { dialog: SessionEditorState;
       if (isDefault) {
         final.id = 'default';
         await useSettings.getState().update({ defaultSession: defaultSessionPatch(initial, final) });
+        await shareKey();
         toast.success('Default Settings saved');
         onClose();
         return;
@@ -269,6 +287,7 @@ export function SessionEditor({ dialog, onClose }: { dialog: SessionEditorState;
           toast.error('Could not update the saved password', errorMessage(e));
         }
       }
+      await shareKey();
       await useSessions.getState().reload();
       onClose();
       if (connect) connectSession(stored);

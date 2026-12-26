@@ -3,23 +3,26 @@
  * - 'paste': a text area; the key is inspected while typing (type, fingerprint, passphrase protected) and stored
  *   encrypted under a name (prefilled from its comment);
  * - 'file': a key file chosen before; only its path is stored (a link), under a name (its comment, else the file name).
+ *   When saved sessions use that file, it offers to let them use the new entry; onAdded gets the sessions if ticked.
  */
 import { useEffect, useRef, useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { api } from '@/bridge/api';
-import { Button, Modal, TextArea, TextInput } from '@/components/ui';
+import { Button, Checkbox, Modal, TextArea, TextInput } from '@/components/ui';
 import { osTerms } from '@shared/platform';
-import type { KeyInfo, VaultKey } from '@shared/types';
+import type { KeyInfo, SessionConfig, VaultKey } from '@shared/types';
+import { useSessions } from '@/store/data';
 import { useVaultKeys, withUnlock } from '@/store/vault';
 import { Callout, FormField, Spinner } from '../common/controls';
 import { errorMessage } from '../common/hooks';
 import { KeyCard } from './KeyCard';
-import { nameTaken, suggestedKeyName } from './vaultModel';
+import { nameTaken, sessionsUsingFile, someNames, suggestedKeyName } from './vaultModel';
 
 export function AddKeyDialog({
   mode,
   path = '',
   initialText = '',
+  editing,
   onClose,
   onAdded
 }: {
@@ -28,8 +31,11 @@ export function AddKeyDialog({
   path?: string;
   /** mode 'paste': text to start with (the key generator's new key). */
   initialText?: string;
+  /** The session editor: the session it edits, which gets the key in any case ('' for Default Settings). */
+  editing?: string;
   onClose: () => void;
-  onAdded: (key: VaultKey) => void;
+  /** `sessions`: the other saved sessions with this key file that should use the key too. */
+  onAdded: (key: VaultKey, sessions: SessionConfig[]) => void;
 }) {
   const keys = useVaultKeys();
   const [text, setText] = useState(initialText);
@@ -39,6 +45,9 @@ export function AddKeyDialog({
   const [name, setName] = useState('');
   const nameEdited = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [others, setOthers] = useState(false);
+  const allSessions = useSessions((s) => s.sessions);
+  const users = mode === 'file' ? sessionsUsingFile(path, allSessions, editing) : [];
   const [error, setError] = useState('');
 
   // Inspect the pasted text (debounced) or the file, and offer a name until the user types one.
@@ -83,7 +92,7 @@ export function AddKeyDialog({
     setError('');
     try {
       const k = mode === 'file' ? await api.vault.addKeyFile(name.trim(), path) : await withUnlock(() => api.vault.addKeyText(name.trim(), text));
-      if (k) onAdded(k);
+      if (k) onAdded(k, others ? users : []);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -143,6 +152,13 @@ export function AddKeyDialog({
           />
         </FormField>
 
+        {users.length > 0 && (
+          <div className="vault-add__others">
+            <Checkbox checked={others} onChange={setOthers} label={othersLabel(users.length, editing !== undefined)} />
+            <span className="muted">{someNames(users.map((s) => s.name))}</span>
+          </div>
+        )}
+
         <p className="muted vault-add__note">
           {mode === 'file'
             ? 'Only the path is stored: the file stays where it is, and SSHTermaq reads it at each connection.'
@@ -152,4 +168,9 @@ export function AddKeyDialog({
       </div>
     </Modal>
   );
+}
+
+/** "Also use it in 2 other sessions with this key file" (from the session editor: "other" than the edited one). */
+function othersLabel(n: number, inEditor: boolean): string {
+  return `Also use it in ${n}${inEditor ? ' other' : ''} session${n === 1 ? '' : 's'} with this key file`;
 }

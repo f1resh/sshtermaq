@@ -19,6 +19,8 @@ namespace {
 
 constexpr size_t kMaxCommandFile = 1024 * 1024;  // -m: refuse absurdly large "command" files
 
+constexpr std::string_view kCredentialsPrefix = "credentials:";  // -i credentials:<name>
+
 bool allDigits(std::string_view s) {
     return !s.empty() && std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
@@ -377,6 +379,7 @@ CliResult parseCommandLine(const std::vector<std::string>& args, const CliContex
     bool localRequested = false;  // -local
     std::string localCommand;
     std::string remotePath;  // its path part
+    std::string keyError;    // -i credentials:<a name that is not there>
 
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string& a = args[i];
@@ -425,7 +428,32 @@ CliResult parseCommandLine(const std::vector<std::string>& args, const CliContex
                     password = eol == std::string::npos ? text : text.substr(0, eol);
                 }
             } else if (a == "-i") {
-                if (auto v = value()) s.ssh.auth.privateKeyPath = sys::fromPath(resolvePath(*v, ctx.cwd));
+                if (auto v = value()) {
+                    // The key asked for wins over what the session (or the template) signs in with: its own key and,
+                    // when it uses a login from Credentials, that login, of which only the user name stays.
+                    SshAuthOptions& auth = s.ssh.auth;
+                    auth.keyId.clear();
+                    auth.privateKeyPath.clear();
+                    keyError.clear();
+                    if (!auth.loginId.empty()) {
+                        if (ctx.findLogin)
+                            if (const auto login = ctx.findLogin(auth.loginId)) s.username = login->username;
+                        auth.loginId.clear();
+                    }
+                    if (startsWith(toLower(*v), kCredentialsPrefix)) {
+                        const std::string name = trim(v->substr(kCredentialsPrefix.size()));
+                        const auto id = ctx.findKey && !name.empty() ? ctx.findKey(name) : std::nullopt;
+                        if (id) {
+                            auth.keyId = *id;
+                        } else {
+                            keyError = name.empty() ? "-i credentials: needs the name of a key, as in -i credentials:work"
+                                                    : "There is no key named \"" + name + "\" in Credentials";
+                            res.errors.push_back("-i: " + keyError);
+                        }
+                    } else {
+                        auth.privateKeyPath = sys::fromPath(resolvePath(*v, ctx.cwd));
+                    }
+                }
             } else if (a == "-L" || a == "-R" || a == "-D") {
                 if (auto v = value()) {
                     ForwardType t = a == "-L" ? ForwardType::Local : a == "-R" ? ForwardType::Remote : ForwardType::Dynamic;
@@ -530,7 +558,10 @@ CliResult parseCommandLine(const std::vector<std::string>& args, const CliContex
             } else {
                 HostSpec h = parseHostSpec(*positional);
                 s.host = h.host;
-                if (!h.user.empty()) s.username = h.user;
+                if (!h.user.empty()) {
+                    s.username = h.user;
+                    if (!explicitUser) explicitUser = h.user;
+                }
                 if (h.droppedPassword)
                     res.warnings.push_back("the password in the link was ignored (passwords in links are not supported)");
                 if (h.port && !explicitPort) explicitPort = h.port;
@@ -554,7 +585,20 @@ CliResult parseCommandLine(const std::vector<std::string>& args, const CliContex
         s.protocol = *protocol;
     }
     if (explicitPort) s.port = *explicitPort;
-    if (explicitUser) s.username = *explicitUser;
+    if (explicitUser) {
+        s.username = *explicitUser;
+        // Another user than the session's login from Credentials: the login steps aside, as it would bring its own user.
+        // Its key and agent still sign in; its stored password is that user's, so a password is asked for.
+        SshAuthOptions& auth = s.ssh.auth;
+        const auto login = !auth.loginId.empty() && ctx.findLogin ? ctx.findLogin(auth.loginId) : std::nullopt;
+        if (login && login->username != s.username) {
+            auth.loginId.clear();
+            auth.keyId = login->keyId;
+            auth.privateKeyPath.clear();
+            auth.tryAgent = login->useAgent;
+            auth.password = auth.keyboardInteractive = login->password != "none";
+        }
+    }
     if (s.protocol == Protocol::Serial && !explicitPort) s.port = 0;
     if (verbose) {
         res.verbose = true;
@@ -586,6 +630,7 @@ CliResult parseCommandLine(const std::vector<std::string>& args, const CliContex
         if (req.session.protocol == Protocol::S3) req.view = "files";
         if (req.session.protocol == Protocol::Ssh) req.password = password;
         req.fromLink = link && !loaded;
+        req.error = keyError;
         res.request = std::move(req);
     } else if (loadRequested && loaded && !hasTarget) {
         res.warnings.push_back("saved session has no host name");
@@ -597,6 +642,12 @@ CliResult parseCommandLine(const std::vector<std::string>& args, const Store& st
     CliContext ctx;
     ctx.defaultTemplate = store.defaultSessionTemplate();
     ctx.findSession = [&store](const std::string& name) { return store.findSessionByName(name); };
+    ctx.findKey = [&store](const std::string& name) -> std::optional<std::string> {
+        for (const VaultKey& k : store.vault().list())
+            if (iequals(k.name, name)) return k.id;
+        return std::nullopt;
+    };
+    ctx.findLogin = [&store](const std::string& id) { return store.vault().getLogin(id); };
     ctx.cwd = cwd;
     return parseCommandLine(args, ctx);
 }

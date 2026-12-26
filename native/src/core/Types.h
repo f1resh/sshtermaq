@@ -836,6 +836,7 @@ struct OpenRequest {
     std::string view;            // '' (session default) | 'terminal' | 'files'
     std::string remotePath;      // '' => none
     bool fromLink = false;       // opened by a link (ssh://, sftp://, ...): the page asks before connecting
+    std::string error;           // something asked for could not be used (-i credentials:<unknown name>): shown to the user
 };
 Json toJson(const OpenRequest& r);
 
