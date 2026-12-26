@@ -77,6 +77,19 @@ constexpr NamedKey kNamed[] = {
     {"F12", 111, NSF12FunctionKey},
 };
 
+/** Modifier keys pressed alone. */
+struct ModifierKey {
+    const char* name;
+    unsigned short code;
+    NSEventModifierFlags flag;
+};
+constexpr ModifierKey kModifierKeys[] = {
+    {"Meta", 55, NSEventModifierFlagCommand},
+    {"Shift", 56, NSEventModifierFlagShift},
+    {"Alt", 58, NSEventModifierFlagOption},
+    {"Control", 59, NSEventModifierFlagControl},
+};
+
 /** The key (unshifted character, code) a character is typed with on a US layout; code 0xffff when there is none. */
 std::pair<unichar, unsigned short> keyFor(unichar c, bool& shift) {
     shift = false;
@@ -249,6 +262,15 @@ struct Automation::Impl : std::enable_shared_from_this<Impl> {
         }];
     }
 
+    /** A modifier key alone: AppKit reports it as changed flags, not as a key. */
+    void postModifier(const ModifierKey& key) {
+        for (const NSEventModifierFlags flags : {key.flag, NSEventModifierFlags{0}})
+            [window sendEvent:[NSEvent keyEventWithType:NSEventTypeFlagsChanged location:NSZeroPoint modifierFlags:flags
+                                              timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
+                                                context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO
+                                                keyCode:key.code]];
+    }
+
     /** One key down and up, routed as AppKit routes the user's: Command keys first to the key equivalents. */
     void postKey(NSString* chars, NSString* plain, unsigned short code, NSEventModifierFlags mods) {
         const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
@@ -277,7 +299,7 @@ struct Automation::Impl : std::enable_shared_from_this<Impl> {
                               }];
     }
 
-    /** "Meta+Shift+T", "Control+C", "Enter", "ArrowUp" (Playwright's names; Command / Cmd / Option work too). */
+    /** "Meta+Shift+T", "Control+C", "Enter", "ArrowUp", "Shift" (Playwright's names; Command / Cmd / Option work too). */
     bool pressKey(NSString* spec) {
         if (![spec isKindOfClass:[NSString class]] || !spec.length) return false;
         NSArray<NSString*>* parts = [spec componentsSeparatedByString:@"+"];
@@ -291,6 +313,12 @@ struct Automation::Impl : std::enable_shared_from_this<Impl> {
             else if ([m isEqualToString:@"shift"]) mods |= NSEventModifierFlagShift;
             else return false;
         }
+        if (parts.count == 1)
+            for (const auto& k : kModifierKeys)
+                if ([key isEqualToString:@(k.name)]) {
+                    postModifier(k);
+                    return true;
+                }
         for (const auto& k : kNamed) {
             if ([key isEqualToString:@(k.name)]) {
                 NSString* c = [NSString stringWithCharacters:&k.ch length:1];

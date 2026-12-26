@@ -493,6 +493,27 @@ test.describe('snippets', () => {
     await expect.poll(async () => (await copied()).trim()).toBe('echo');
   });
 
+  test('macOS: Cmd+C is left to the system for text selected in an opened snippet, not in the terminal', async ({ app, os }) => {
+    test.skip(os !== 'darwin', 'the terminal copies with Ctrl+Shift+C on Windows');
+    await connectWeb01(app);
+    await showSnippets(app);
+    await snippetItem(app, 'Disk usage').getByTitle('Show text').click();
+    await app.evaluate(() => {
+      const w = window as unknown as { __taken: boolean[] };
+      w.__taken = [];
+      // Capture on window, after the app's own listener: it sees whether the app took the key.
+      window.addEventListener('keydown', (e) => e.key.toLowerCase() === 'c' && w.__taken.push(e.defaultPrevented), true);
+    });
+    const taken = () => app.evaluate(() => (window as unknown as { __taken: boolean[] }).__taken);
+    await app.getByRole('group', { name: 'Text of Disk usage' }).locator('pre').dblclick({ position: { x: 14, y: 14 } });
+    expect(await app.evaluate(() => window.getSelection()?.toString())).toBeTruthy();
+    await app.keyboard.press('Meta+C');
+    await expect.poll(taken).toEqual([false]);
+    await app.locator('.xterm-helper-textarea').first().focus();
+    await app.keyboard.press('Meta+C');
+    await expect.poll(taken).toEqual([false, true]);
+  });
+
   test('variables: a value from the command becomes a field, is renamed, changed there, and filled in when it runs', async ({ app }) => {
     await connectWeb01(app);
     await showSnippets(app);

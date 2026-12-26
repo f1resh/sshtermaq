@@ -96,6 +96,8 @@ export default async function snippetShortcutCheck(firstPage, { bridge: firstBri
     await page.click('[data-variable="REST"] .snippet-vars__value');
     await page.keyboard.press(mac ? 'Meta+A' : 'Control+A');
     await page.keyboard.type('pet-two');
+    // macOS: the keys arrive after the call returns; Save must not overtake them.
+    await waitFor('the new value is typed over the old one', async () => (await focused()).value === 'pet-two', 5000);
     await page.screenshot({ path: out.replace(/\.png$/, '-editor.png') });
     await page.click('.modal__footer .btn--primary');
     await waitFor('the changed variables are saved', async () => {

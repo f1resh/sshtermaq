@@ -97,6 +97,15 @@ function ownsChord(el: Element | null, e: KeyboardEvent): boolean {
 }
 
 /**
+ * macOS: ⌘C is both the terminal's Copy and the system's. Text selected elsewhere on the page (an opened snippet) is
+ * what the user means then, unless the keyboard is in the terminal.
+ */
+function copiesPageText(id: CommandId, e: KeyboardEvent, active: Element | null): boolean {
+  if (id !== 'term.copy' || chordOf(e) !== 'Meta+C' || active?.classList.contains('xterm-helper-textarea')) return false;
+  return !!window.getSelection()?.toString();
+}
+
+/**
  * Installs the global keydown listener (capture phase, so xterm never sees app shortcuts).
  * `run` executes a matched command, `runSnippet` the snippet with that shortcut. Returns an uninstall function.
  */
@@ -121,6 +130,7 @@ export function installKeybindings(run: (id: CommandId) => void, runSnippet: (s:
       onSnippetKey(e, active);
       return;
     }
+    if (copiesPageText(id, e, active)) return;
     const ui = useUi.getState();
     const dialogOpen = ui.dialog !== null;
     const textEntryFocused = isTextEntry(active);
