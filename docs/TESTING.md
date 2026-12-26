@@ -109,6 +109,8 @@ lines (unit tests 19 %, browser tests 79 %).
   bar, ⌘ shortcuts, Finder / Keychain words) is tested on a Windows PC as well.
 - **Fresh state:** each test starts from the mock's seed data: the fixture clears the site's stored data, where the
   mock keeps its state.
+- **Workers:** half of the logical cores, at most 8 (`workers` in the configuration; `--workers=N` overrides it). With 12
+  the browsers stalled together at times and tests timed out.
 - **Browser profiles:** each test worker reuses one profile folder in the system temp folder
   (`sshtermaq-e2e-profile-<n>`). Playwright's own temporary profiles can't be used on Windows: Edge and Chrome give some
   of their folders permissions that only the browser's sandbox can use, and Playwright then hangs for minutes trying to
@@ -1316,7 +1318,7 @@ one, choose *Set as Startup Project*, and press F5 to debug it. To debug a singl
 
 **Release build:** `.\scripts\windows\build.ps1 -Tests` runs the UI unit tests, then builds everything in Release and
 runs `ctest` (every native suite and the platform boundary check) before packaging; `-E2E` also runs the UI typecheck
-(with `ui/e2e`) and the browser tests (`npm run test:e2e`, about 5 minutes). It stops when anything fails. macOS:
+(with `ui/e2e`) and the browser tests (`npm run test:e2e`, about 7 minutes with 8 workers). It stops when anything fails. macOS:
 `scripts/macos/build.sh --tests --e2e`.
 
 ### UI unit tests
