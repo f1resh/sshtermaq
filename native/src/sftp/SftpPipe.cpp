@@ -133,11 +133,13 @@ void checkOk(const Reply& r, const std::string& what) {
     if (statusCode(r) != SSH_FX_OK) throwStatus(r, what);
 }
 
-/** What the connection thread and the asking threads share. Lives until the channel is freed (keep). */
-struct PipeState {
+/** What the connection thread and the asking threads share. The connection keeps it until the channel is
+ *  freed (SshTransport::keep), as the channel's callbacks point here. */
+struct PipeState : std::enable_shared_from_this<PipeState> {
     std::weak_ptr<Transport> transport;
 
     // Connection thread only.
+    SshTransport* ssh = nullptr;  // `transport`; never locked here: the last reference would end the thread on itself
     ssh_channel channel = nullptr;
     ssh_channel_callbacks_struct cb{};
     std::string in;       // received, not a whole packet yet
@@ -154,9 +156,6 @@ struct PipeState {
     std::unordered_map<uint32_t, std::promise<Reply>> waiting;
     std::promise<uint32_t> version;
     bool versionKnown = false;
-
-    /** The channel's callbacks point here, so the state outlives its owner until the channel is freed. */
-    std::shared_ptr<PipeState> keep;
 
     void die(const std::string& reason) {
         std::unordered_map<uint32_t, std::promise<Reply>> failed;
@@ -263,35 +262,33 @@ int onData(ssh_session, ssh_channel, void* data, uint32_t len, int isStderr, voi
 }
 void onEnd(ssh_session, ssh_channel, void* ud) { static_cast<PipeState*>(ud)->die("The SFTP channel was closed"); }
 
-/** Runs flush() on the connection thread; from any thread, without the state's lock. */
-void postFlush(const StatePtr& st) {
-    if (const auto t = st->transport.lock()) {
-        if (SshTransport* ssh = t->asSsh()) {
-            ssh->post([st](ssh_session session) {
-                {
-                    std::lock_guard lk(st->m);
-                    st->flushPosted = false;
-                }
-                if (session) st->flush();
-                else st->die("");
-            });
-            return;
+void postFlushTo(SshTransport& ssh, const StatePtr& st) {
+    ssh.post([st](ssh_session session) {
+        {
+            std::lock_guard lk(st->m);
+            st->flushPosted = false;
         }
-    }
-    st->die("");
+        if (session) st->flush();
+        else st->die("");
+    });
+}
+
+/** Runs flush() on the connection thread; from any other thread, without the state's lock. */
+void postFlush(const StatePtr& st) {
+    const auto t = st->transport.lock();
+    if (SshTransport* ssh = t ? t->asSsh() : nullptr) postFlushTo(*ssh, st);
+    else st->die("");
 }
 
 int onWindow(ssh_session, ssh_channel, uint32_t, void* ud) {
     auto* s = static_cast<PipeState*>(ud);
-    StatePtr st;
     {
         std::lock_guard lk(s->m);
         if (!s->blocked || s->flushPosted) return 0;
         s->blocked = false;
         s->flushPosted = true;
-        st = s->keep;
     }
-    if (st) postFlush(st);  // not here: libssh is in the middle of a packet
+    postFlushTo(*s->ssh, s->shared_from_this());  // not here: libssh is in the middle of a packet
     return 0;
 }
 
@@ -358,18 +355,14 @@ public:
             st_->die("SFTP session is closed");
             const auto t = st_->transport.lock();
             SshTransport* ssh = t ? t->asSsh() : nullptr;
-            if (!ssh) {
-                st_->keep.reset();  // the connection, and the channel with it, is gone
-                return;
-            }
+            if (!ssh) return;  // the connection ends, or has: it frees the channel, then lets go of the state
             ssh->post([st = st_](ssh_session session) {
-                if (session && st->channel) {
-                    ssh_remove_channel_callbacks(st->channel, &st->cb);
-                    if (!ssh_channel_is_closed(st->channel)) ssh_channel_close(st->channel);
-                    ssh_channel_free(st->channel);
-                }
+                if (!session || !st->channel) return;  // freed with the session, or closed before
+                ssh_remove_channel_callbacks(st->channel, &st->cb);
+                if (!ssh_channel_is_closed(st->channel)) ssh_channel_close(st->channel);
+                ssh_channel_free(st->channel);
                 st->channel = nullptr;
-                st->keep.reset();
+                st->ssh->dropKept(st.get());
             });
         } catch (...) {
         }
@@ -688,7 +681,10 @@ std::shared_ptr<SftpPipe> openSftpPipe(const std::weak_ptr<Transport>& transport
     auto st = std::make_shared<PipeState>();
     st->transport = transport;
     std::future<uint32_t> version = st->version.get_future();
-    runOnSsh(transport, [st](ssh_session session) {
+    SshTransport* ssh = nullptr;
+    if (const auto t = transport.lock()) ssh = t->asSsh();
+    if (!ssh) throw ConnectionLost();
+    runOnSsh(transport, [st, ssh](ssh_session session) {  // runs on `ssh` itself, so it is there
         ssh_channel ch = ssh_channel_new(session);
         if (!ch) throw SftpError(std::string("Cannot open a channel: ") + ssh_get_error(session));
         if (ssh_channel_open_session(ch) != SSH_OK || ssh_channel_request_sftp(ch) != SSH_OK) {
@@ -696,6 +692,13 @@ std::shared_ptr<SftpPipe> openSftpPipe(const std::weak_ptr<Transport>& transport
             ssh_channel_free(ch);
             throw SftpError(msg);
         }
+        try {
+            ssh->keep(st);
+        } catch (...) {
+            ssh_channel_free(ch);
+            throw;
+        }
+        st->ssh = ssh;
         st->channel = ch;
         ssh_callbacks_init(&st->cb);
         st->cb.userdata = st.get();
@@ -703,7 +706,6 @@ std::shared_ptr<SftpPipe> openSftpPipe(const std::weak_ptr<Transport>& transport
         st->cb.channel_eof_function = onEnd;
         st->cb.channel_close_function = onEnd;
         st->cb.channel_write_wontblock_function = onWindow;
-        st->keep = st;
         ssh_set_channel_callbacks(ch, &st->cb);
         putU32(st->sending, 5);
         st->sending.push_back(static_cast<char>(FXP_INIT));

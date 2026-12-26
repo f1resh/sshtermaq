@@ -115,6 +115,11 @@ lines (unit tests 19 %, browser tests 79 %).
   (`sshtermaq-e2e-profile-<n>`). Playwright's own temporary profiles can't be used on Windows: Edge and Chrome give some
   of their folders permissions that only the browser's sandbox can use, and Playwright then hangs for minutes trying to
   delete them.
+- **A browser that freezes while starting:** Chrome does so now and then. After 10 seconds the fixture starts another one
+  with a second profile folder (`sshtermaq-e2e-profile-<n>-2`) and prints "The browser froze while starting"; the test
+  itself is not repeated.
+- **No smooth scrolling:** the browser asks for reduced motion, as a click during a scroll can miss its button. CSS that
+  scrolls smoothly must turn it off for `prefers-reduced-motion: reduce`.
 - **Finding elements:** by role and accessible name, as a user sees them (`getByRole('dialog', { name: … })`), not by
   CSS classes. Shared actions are in [e2e/helpers.ts](../ui/e2e/helpers.ts).
 - **Forms:** [e2e/forms.ts](../ui/e2e/forms.ts) describes a field as data: how to change it and which stored value must

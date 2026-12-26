@@ -105,6 +105,11 @@
   padding: 18px 26px 28px;
   scroll-behavior: smooth;
 }
+@media (prefers-reduced-motion: reduce) {
+  .dlg-split__content {
+    scroll-behavior: auto;
+  }
+}
 .dlg-page-title {
   display: flex;
   align-items: baseline;

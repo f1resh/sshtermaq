@@ -3,6 +3,7 @@
 // channel.
 #include "SftpFixture.h"
 
+#include "sftp/SftpPipe.h"
 #include "sftp/SftpUtil.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -286,5 +287,24 @@ TEST_CASE("folder, several files at once: errors and cancelling", "[sftp][transf
         f.id.clear();
         CHECK(f.waitDone(tid, 5s)["state"] == "cancelled");
         CHECK(partials(l) == 0);
+    }
+}
+
+TEST_CASE("the second channel closed while its connection goes away", "[sftp][transfer][parallel]") {
+    // The pipe's last owner lets go on one thread while the connection thread ends: at every moment of it, by the delay.
+    for (int i = 0; i < 40; ++i) {
+        SftpFixture f({}, Json(nullptr));
+        std::weak_ptr<Transport> transport = f.sessions->transport(f.connId);
+        auto pipe = sftpimpl::openSftpPipe(transport);
+        CHECK(sftpimpl::pipeAlive(*pipe));
+        std::thread closer([&] { f.sessions->close(f.connId); });
+        std::this_thread::sleep_for(std::chrono::microseconds(i % 20 * 50));
+        sftpimpl::closePipe(*pipe);
+        if (i >= 20) {  // let go exactly when nobody can reach the connection any more
+            const auto until = std::chrono::steady_clock::now() + 5s;
+            while (!transport.expired() && std::chrono::steady_clock::now() < until) std::this_thread::yield();
+        }
+        pipe.reset();
+        closer.join();
     }
 }

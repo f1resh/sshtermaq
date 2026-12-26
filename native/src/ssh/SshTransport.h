@@ -36,6 +36,13 @@ public:
      */
     virtual void post(std::function<void(ssh_session session)> task) = 0;
     virtual bool isConnected() const = 0;
+    /**
+     * Tasks with a session only: keeps `data` until dropKept(), or else until the session has been freed. For what the
+     * callbacks of a task's own channel point to: libssh may call them until then, also after everybody else has lost
+     * the connection.
+     */
+    virtual void keep(std::shared_ptr<void> data) = 0;
+    virtual void dropKept(const void* data) = 0;
 };
 
 std::unique_ptr<Transport> makeSshTransport(TransportContext ctx);

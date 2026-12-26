@@ -189,6 +189,11 @@ public:
 
     bool isConnected() const override { return connected_.load(); }
 
+    void keep(std::shared_ptr<void> data) override { kept_.push_back(std::move(data)); }
+    void dropKept(const void* data) override {
+        std::erase_if(kept_, [data](const std::shared_ptr<void>& k) { return k.get() == data; });
+    }
+
     /* ---- called from callbacks on the I/O thread ---- */
     void onMainData(const char* data, size_t len) {
         if (ctx_.listener) ctx_.listener->onData(std::string_view(data, len));
@@ -265,6 +270,7 @@ private:
     bool finished_ = false;
 
     // I/O-thread state
+    std::vector<std::shared_ptr<void>> kept_;  // keep(); before session_, whose end may still call back into it
     SessionPtr session_;
     ssh_event event_ = nullptr;
     ssh_channel main_ = nullptr;
@@ -1103,6 +1109,7 @@ void SshTransportImpl::teardown() {
         if (ssh_is_connected(session_.get())) ssh_disconnect(session_.get());
         session_.reset();
     }
+    kept_.clear();
 }
 
 void SshTransportImpl::finish(CloseInfo info) {

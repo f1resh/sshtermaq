@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test as base, chromium, expect, type BrowserContext, type Page } from '@playwright/test';
+import { test as base, chromium, errors, expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 
 export type HostOs = 'win32' | 'darwin';
 
@@ -32,12 +32,44 @@ const navigatorOf: Record<HostOs, { platform: string; userAgent: string }> = {
   }
 };
 
+/** How often this worker's browser froze while starting. */
+let frozen = 0;
+
+/**
+ * Starts the browser with the worker's profile. Now and then (once in several hundred starts) Chrome freezes as it starts,
+ * and the test would time out waiting for it: normally it needs a second or two, so after 10 it is given up and another
+ * one is started. That one gets another profile folder, and so do the worker's later tests: Playwright needs half a
+ * minute to end the frozen browser, which holds its folder until then.
+ */
+async function launch(testInfo: TestInfo, options: Parameters<typeof chromium.launchPersistentContext>[1]): Promise<BrowserContext> {
+  const start = (timeout?: number) => {
+    const profile = `sshtermaq-e2e-profile-${testInfo.parallelIndex}${frozen ? `-${frozen + 1}` : ''}`;
+    return chromium.launchPersistentContext(join(tmpdir(), profile), { ...options, timeout });
+  };
+  try {
+    return await start(10_000);
+  } catch (e) {
+    if (!(e instanceof errors.TimeoutError)) throw e;
+    frozen++;
+    console.warn(`The browser froze while starting (${testInfo.title}): starting another one`);
+    testInfo.setTimeout(testInfo.timeout + 10_000);   // the test keeps its own time
+    return start();
+  }
+}
+
 export const test = base.extend<{ os: HostOs; app: Page }>({
   os: ['win32', { option: true }],
 
   context: async ({ channel, viewport, colorScheme, baseURL, headless }, use, testInfo) => {
-    const profile = join(tmpdir(), `sshtermaq-e2e-profile-${testInfo.parallelIndex}`);
-    const context: BrowserContext = await chromium.launchPersistentContext(profile, { channel, viewport, colorScheme, baseURL, headless });
+    const context = await launch(testInfo, {
+      channel,
+      viewport,
+      colorScheme,
+      baseURL,
+      headless,
+      // No smooth scrolling: a click aimed while the page still scrolls lands beside its button.
+      reducedMotion: 'reduce'
+    });
     const blank = context.pages()[0] ?? (await context.newPage());
     const cdp = await context.newCDPSession(blank);
     await cdp.send('Storage.clearDataForOrigin', { origin: new URL(baseURL!).origin, storageTypes: 'all' });
