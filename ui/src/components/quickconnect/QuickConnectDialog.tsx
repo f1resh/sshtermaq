@@ -208,7 +208,7 @@ export function QuickConnectDialog({ initial, onClose }: QuickConnectDialogProps
           </span>
         ) : !text.trim() ? (
           <span className="qc__hint">
-            Examples: <code>deploy@web-01:2222</code> <code>telnet://router</code> <code>[::1]:2222</code> <code>{osTerms.serialExample}</code>{' '}
+            Examples: <code>deploy@web-01:2222</code> <code>telnet://router</code> <code>s3://bucket/folder</code> <code>[::1]:2222</code> <code>{osTerms.serialExample}</code>{' '}
             {!!shells?.length && <code>local:bash</code>}
           </span>
         ) : parsed.ok && preview ? (

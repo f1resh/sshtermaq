@@ -120,6 +120,8 @@ lines (unit tests 19 %, browser tests 79 %).
   itself is not repeated.
 - **No smooth scrolling:** the browser asks for reduced motion, as a click during a scroll can miss its button. CSS that
   scrolls smoothly must turn it off for `prefers-reduced-motion: reduce`.
+- **A refused connection:** with many browsers at once, Vite's server now and then refuses one, and the page stays empty.
+  The fixture then loads the page once more and prints "The test server refused a connection".
 - **Finding elements:** by role and accessible name, as a user sees them (`getByRole('dialog', { name: … })`), not by
   CSS classes. Shared actions are in [e2e/helpers.ts](../ui/e2e/helpers.ts).
 - **Forms:** [e2e/forms.ts](../ui/e2e/forms.ts) describes a field as data: how to change it and which stored value must
@@ -1066,13 +1068,14 @@ Source: [ui/src/components/snippets/shortcuts.test.ts](../ui/src/components/snip
 
 Source: [ui/src/components/snippets/syntax.test.ts](../ui/src/components/snippets/syntax.test.ts).
 
-### UI browser tests (228 tests, each run as `windows` and `macos`; those marked for one system skip in the other's layout)
+### UI browser tests (230 tests, each run as `windows` and `macos`; those marked for one system skip in the other's layout)
 
 Source: [ui/e2e](../ui/e2e).
 
 | File | Test |
 |---|---|
 | `welcome.spec.ts` | lists the recent sessions and quick connect |
+| `welcome.spec.ts` | S3 is named, a recent S3 session says where it goes, and s3:// opens the storage (and the field's hint fits a 1280-wide window) |
 | `welcome.spec.ts` | quick connect shows the serial example of the system (`COM3` / `/dev/cu.*`) |
 | `welcome.spec.ts` | title bar: caption buttons and app menu on Windows (without the sidebar and Snippets, which have their own buttons), none on macOS |
 | `welcome.spec.ts` | the sidebar can be hidden and shown again |

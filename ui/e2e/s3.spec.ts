@@ -178,6 +178,7 @@ test.describe('S3', () => {
     await app.getByRole('button', { name: 'New tab options' }).click();
     await app.getByRole('menuitem', { name: /Quick connect/ }).click();
     const dialog = app.getByRole('dialog', { name: 'Quick connect' });
+    await expect(dialog.getByText('s3://bucket/folder', { exact: true })).toBeVisible();   // among the examples
     await dialog.getByRole('textbox').fill('s3://photos-2026/january');
     await expect(dialog.getByRole('radio', { name: 'S3', checked: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Connect' }).click();

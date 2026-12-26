@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test as base, chromium, errors, expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
+import { test as base, chromium, errors, expect, type BrowserContext, type Page, type Request, type TestInfo } from '@playwright/test';
 
 export type HostOs = 'win32' | 'darwin';
 
@@ -54,6 +54,36 @@ async function launch(testInfo: TestInfo, options: Parameters<typeof chromium.la
     console.warn(`The browser froze while starting (${testInfo.title}): starting another one`);
     testInfo.setTimeout(testInfo.timeout + 10_000);   // the test keeps its own time
     return start();
+  }
+}
+
+const sessionTree = (page: Page) => page.getByRole('tree', { name: 'Sessions' });
+
+/**
+ * Opens the UI and waits until it shows. False when Vite's server refused a connection meanwhile, which happens now and
+ * then with many browsers at once: a file of the page is missing then, and the page stays empty.
+ */
+async function load(page: Page): Promise<boolean> {
+  const REFUSED = 'ERR_CONNECTION_REFUSED';
+  let onFailed: (r: Request) => void = () => undefined;
+  const refused = new Promise<false>((resolve) => {
+    onFailed = (r) => void (r.failure()?.errorText.includes(REFUSED) && resolve(false));
+  });
+  page.on('requestfailed', onFailed);
+  try {
+    await page.goto('/');
+    // The first load (Vite compiling on demand) can take longer than the usual 5 s while several workers run, more so
+    // with coverage on: give it 15.
+    const shown = expect(sessionTree(page)).toBeVisible({ timeout: 15_000 }).then(() => true);
+    shown.catch(() => undefined);   // still waiting when `refused` wins
+    return await Promise.race([shown, refused]);
+  } catch (e) {
+    if (!String(e).includes(REFUSED)) throw e;
+    // The page itself: the browser goes on to its own error page, which would interrupt the next load.
+    await page.waitForURL(/^chrome-error:/, { timeout: 5_000 }).catch(() => undefined);
+    return false;
+  } finally {
+    page.off('requestfailed', onFailed);
   }
 }
 
@@ -101,10 +131,12 @@ export const test = base.extend<{ os: HostOs; app: Page }>({
     // `npm run coverage` (scripts/coverage.mjs) sets PW_COV: record which code of the UI each test runs.
     const covDir = process.env.PW_COV;
     if (covDir) await page.coverage.startJSCoverage({ resetOnNavigation: false });
-    await page.goto('/');
-    // The first load (Vite compiling on demand) can take longer than the usual 5 s while 3 workers run, more so
-    // with coverage on: give it 15.
-    await expect(page.getByRole('tree', { name: 'Sessions' })).toBeVisible({ timeout: 15_000 });
+    if (!(await load(page))) {
+      console.warn(`The test server refused a connection (${testInfo.title}): loading the page again`);
+      errors.length = 0;   // those of the broken page; a real one comes again
+      await page.goto('/');
+      await expect(sessionTree(page)).toBeVisible({ timeout: 15_000 });
+    }
     await use(page);
     if (covDir) await saveCoverage(covDir, await page.coverage.stopJSCoverage(), testInfo.testId);
     expect(errors, 'uncaught errors in the page').toEqual([]);

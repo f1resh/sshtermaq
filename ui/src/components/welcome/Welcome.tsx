@@ -8,6 +8,7 @@ import { runCommand } from '@/commands/commands';
 import { shortcutLabel } from '@/commands/keybindings';
 import { applyQuickConnect, parseQuickConnect } from '@/components/quickconnect/parse';
 import { connectSavedSession, connectSession, createAdHocSession, newSessionDraft, openLocalTerminal, reportError } from '@/commands/actions';
+import { sessionSubtitle } from '@/components/layout/sessionVisuals';
 import { Button, Kbd } from '@/components/ui';
 import { useSessions, useSettings } from '@/store/data';
 import { localPart, resolveLocalTarget, shellToOpen } from '@/components/quickconnect/local';
@@ -15,7 +16,7 @@ import { pickDefaultShell, useShells } from '@/store/shells';
 import { useUi } from '@/store/ui';
 import { sessionLabel } from '@shared/defaults';
 import { isMac, osTerms } from '@shared/platform';
-import type { CommandId } from '@shared/types';
+import type { CommandId, SessionConfig } from '@shared/types';
 import { Logo } from './Logo';
 import './welcome.css';
 
@@ -27,6 +28,13 @@ const TIPS: [CommandId, string][] = [
   ['term.find', 'Find in terminal'],
   ['app.settings', 'Settings']
 ];
+
+/** Where a recent session goes; S3 and local ones have no host, so they say it as the sidebar does. */
+function address(s: SessionConfig): string {
+  if (s.protocol === 'serial') return s.serial.line;
+  if (s.protocol === 's3' || s.protocol === 'local') return sessionSubtitle(s);
+  return `${s.username ? s.username + '@' : ''}${s.host}`;
+}
 
 export function Welcome() {
   const sessions = useSessions((s) => s.sessions);
@@ -86,7 +94,7 @@ export function Welcome() {
           <div>
             <h1>SSHTermaq</h1>
             <p className="welcome__slogan">Your ultimate destination</p>
-            <p>SSH, Telnet, Rlogin, Raw and Serial — with tabs, splits and your PuTTY sessions.</p>
+            <p>SSH, SFTP, S3 storage, Telnet, Rlogin, Raw and Serial — with tabs, splits and your PuTTY sessions.</p>
           </div>
         </div>
 
@@ -97,10 +105,10 @@ export function Welcome() {
             void connect();
           }}
         >
-          {/* macOS: the device path alone; with a baud rate it no longer fits the field in a 1280-wide window */}
+          {/* Three examples, without a baud rate: more does not fit the field in a 1280-wide window */}
           <input
             className="input welcome__input"
-            placeholder={`user@host[:port]  ·  telnet://host  ·  ${isMac ? osTerms.serialLine : osTerms.serialExample}`}
+            placeholder={`user@host[:port]  ·  s3://bucket/folder  ·  ${isMac ? '' : 'serial://'}${osTerms.serialLine}`}
             value={value}
             spellCheck={false}
             autoFocus
@@ -146,7 +154,7 @@ export function Welcome() {
                   <span className="welcome__card-text">
                     <span className="welcome__card-name">{s.name || sessionLabel(s)}</span>
                     <span className="welcome__card-host">
-                      {s.protocol === 'serial' ? s.serial.line : `${s.username ? s.username + '@' : ''}${s.host}`}
+                      {address(s)}
                       <span className="welcome__proto">{s.protocol}</span>
                     </span>
                   </span>

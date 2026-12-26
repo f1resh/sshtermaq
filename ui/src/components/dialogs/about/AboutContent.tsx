@@ -129,7 +129,7 @@ export function AboutContent({ compact, updates }: { compact?: boolean; updates?
           </div>
           <div className="about__slogan">Your ultimate destination</div>
           <div className="about__tagline">
-            A modern SSH, Telnet, Rlogin, Raw and Serial client for Windows. The name comes from <i>terminus ad quem</i>, Latin
+            A modern SSH, SFTP, S3, Telnet, Rlogin, Raw and Serial client. The name comes from <i>terminus ad quem</i>, Latin
             for “the end point toward which”.
           </div>
         </div>
