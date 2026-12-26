@@ -71,11 +71,13 @@ test('changing the renderer fits the columns again, without a window resize; a h
   // A size at which a character is not a whole number of pixels wide: WebGL rounds it, the DOM renderer does not.
   await updateSettings(app, { terminal: { fontFamily: 'monospace', fontSize: 13, letterSpacing: 0 } });
   const use = (renderer: 'webgl' | 'dom') => updateSettings(app, { terminal: { renderer } });
+  // Makes the window 400 px narrower, then as wide as before. The limit is between the two widths with either renderer:
+  // rounding can cost well over 15 columns (Courier on macOS is 7.8 px wide, 7 with WebGL: 142 columns against 159).
   const resizeWindow = async () => {
-    await app.setViewportSize({ width: 1200, height: 900 });
-    await expect.poll(async () => (await columns(app))[0]).toBeLessThan(gpu);
+    await app.setViewportSize({ width: 1000, height: 900 });
+    await expect.poll(async () => (await columns(app))[0]).toBeLessThan(gpu - 40);
     await app.setViewportSize({ width: 1400, height: 900 });
-    await expect.poll(async () => (await columns(app))[0]).toBeGreaterThan(gpu - 15);
+    await expect.poll(async () => (await columns(app))[0]).toBeGreaterThan(gpu - 40);
   };
 
   await sessionItem(app, 'web-01').dblclick();
